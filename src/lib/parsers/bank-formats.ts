@@ -65,7 +65,7 @@ const anz: BankFormat = {
         col(row, 'Particulars'),
         col(row, 'Code'),
         col(row, 'Reference'),
-      ]) || col(row, 'Details')
+      ]) || col(row, 'Type')
     if (!isValidDate(date) || !Number.isFinite(amount_cents) || !validDescription(description))
       return null
     return { date, amount_cents, description }
