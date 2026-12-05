@@ -50,6 +50,10 @@ test('strict dates and complete CSV validation across NZ formats', () => {
     parseCsv('Type,Details,Amount,Date\nD,Coffee,-12.34,29/02/2024').rows[0].amount_cents,
     -1234
   )
+  assert.equal(
+    parseCsv('Type,Details,Amount,Date\nDebit Interest,,-9.21,30/11/2026').rows[0].description,
+    'Debit Interest'
+  )
   for (const row of [
     'D,Coffee,-12.34,29/02/2025',
     'D,Coffee,12oops,01/09/2026',
