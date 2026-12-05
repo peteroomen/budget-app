@@ -31,6 +31,20 @@ Core loop: import bank statements → AI categorises transactions → set budget
 > **Update this section at the end of every session.**
 
 - **Current phase:** Phase 5 — Polish (in progress). Phases 1–4 fully complete.
+- **ANZ CSV fix, 2026-12-06 (PR #42, merged):** The ANZ parser dropped rows whose only text was
+  the `Type` column (e.g. `Debit Interest`, bank fees), which aborted the whole import. Fixed by
+  falling back to `Type` in the ANZ description (`src/lib/parsers/bank-formats.ts`); the old
+  `Details` fallback was dead code. Regression test added. No migration.
+- **PWA install, 2026-12-06 (branch `feature/pwa-install`):** Tide is now installable (Android +
+  iOS home screen). No new deps — Next `app/manifest.ts` + `app/apple-icon.png` conventions, icons
+  from the brand mark (`public/icons/`), a conservative hand-written service worker (`public/sw.js`:
+  cache-first for `/_next/static/` only, network-first navigations, `/offline.html` fallback),
+  registered in production from `src/components/pwa/ServiceWorkerRegister.tsx`. Manifest/sw/offline
+  are excluded from the Supabase middleware matcher — otherwise logged-out fetches 307 to `/login`.
+  ⚠️ Authenticated screens were audited for mobile overflow at the **code level only** (no Supabase
+  creds in the build container); they already use `hidden md:flex` sidebar + bottom tabs and
+  `overflow-x-auto` tables. A visual sweep on the preview, logged in, is still outstanding.
+  See `docs/work/2026-12-06-pwa-install.md` + ADR 007. No migration.
 - **Chat write actions, 2026-09-01 (PR #39):** Chat write actions: budget caps (branch `claude/chat-budget-write-tool`).
   The chat assistant can now propose setting or clearing a category's cap. Two AI SDK tools
   (`setBudgetCap`, `clearBudgetCap` in `src/lib/ai/budget-tools.ts`) declared **without an

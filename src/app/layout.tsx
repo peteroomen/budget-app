@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter, Fraunces, JetBrains_Mono } from 'next/font/google'
 import { Toaster } from 'sonner'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
+import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister'
 import './globals.css'
 
 const inter = Inter({
@@ -27,6 +28,8 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'Tide',
   description: 'Household budgeting for two',
+  applicationName: 'Tide',
+  appleWebApp: { capable: true, title: 'Tide', statusBarStyle: 'default' },
 }
 
 export const viewport: Viewport = {
@@ -34,6 +37,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Android Chrome: resize content when soft keyboard opens so the tab bar lifts with the viewport
   interactiveWidget: 'resizes-content',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f9f8f5' },
+    { media: '(prefers-color-scheme: dark)', color: '#181715' },
+  ],
 }
 
 export default function RootLayout({
@@ -55,6 +62,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <ServiceWorkerRegister />
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>
       </body>
