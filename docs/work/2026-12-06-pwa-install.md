@@ -87,6 +87,28 @@ sweep the UI at phone widths and fix any mobile issues found.
 - Authenticated-screen visual sweep on the preview deployment.
 - Richer offline support and push notifications (explicitly out of scope).
 
+## Addendum — Vercel public/ fix (branch `fix/pwa-assets-vercel-root`)
+
+After #43 merged, production checks showed `/sw.js`, `/offline.html` and
+`/icons/*` returning 404, while `/manifest.webmanifest` and `/apple-icon.png`
+(both `src/app` routes) served fine. Cause: Vercel's framework root is `src/`, so
+the repo-root `public/` folder is not deployed as static assets — the
+pre-existing `public/*.svg` 404 on prod too.
+
+Fix: serve every PWA asset from `src/app`.
+
+- Icons moved to `src/app/_pwa/` and imported into `manifest.ts`; Next emits them
+  under `/_next/static/media/` and the manifest points there.
+- `sw.js` and `offline` are Route Handlers (`src/app/sw.js/route.ts`,
+  `src/app/offline/route.ts`), served with the right content types; `sw.js` also
+  sends `Service-Worker-Allowed: /`.
+- Middleware matcher updated (`offline.html` → `offline`).
+- Repo-root `public/sw.js`, `public/offline.html`, `public/icons/` removed.
+
+Verified on a local production build: manifest, sw.js, offline, apple-icon and
+all three `/_next/static/media` icon URLs return 200; `/dashboard` still 307s to
+`/login` while logged out.
+
 ## Status
 
 - [x] Complete

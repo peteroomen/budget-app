@@ -13,8 +13,8 @@ export const config = {
      * - _next/image (image optimization)
      * - favicon.ico (browser icon)
      * - public folder assets
-     * - PWA files served without a session (manifest, service worker, offline page)
+     * - PWA routes fetched without a session (manifest, service worker, offline page)
      */
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)',
   ],
 }

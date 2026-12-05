@@ -1,5 +1,10 @@
+// Served from src/app so it ships in the Next build output. The repo-root
+// public/ folder is not served in production (Vercel's framework root is src/).
+export const dynamic = 'force-static'
+
+const SOURCE = `
 const CACHE = 'tide-v1'
-const OFFLINE_URL = '/offline.html'
+const OFFLINE_URL = '/offline'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add(OFFLINE_URL)))
@@ -18,7 +23,7 @@ self.addEventListener('activate', (event) => {
 // Financial data must never be served stale: only immutable build assets are
 // cached; navigations go to the network and fall back to a static offline page.
 self.addEventListener('fetch', (event) => {
-  const { request } = event
+  const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
@@ -40,3 +45,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)))
   }
 })
+`
+
+export function GET() {
+  return new Response(SOURCE, {
+    headers: {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Service-Worker-Allowed': '/',
+      'Cache-Control': 'no-cache',
+    },
+  })
+}

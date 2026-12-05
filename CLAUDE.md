@@ -35,12 +35,19 @@ Core loop: import bank statements → AI categorises transactions → set budget
   the `Type` column (e.g. `Debit Interest`, bank fees), which aborted the whole import. Fixed by
   falling back to `Type` in the ANZ description (`src/lib/parsers/bank-formats.ts`); the old
   `Details` fallback was dead code. Regression test added. No migration.
-- **PWA install, 2026-12-06 (branch `feature/pwa-install`):** Tide is now installable (Android +
-  iOS home screen). No new deps — Next `app/manifest.ts` + `app/apple-icon.png` conventions, icons
-  from the brand mark (`public/icons/`), a conservative hand-written service worker (`public/sw.js`:
-  cache-first for `/_next/static/` only, network-first navigations, `/offline.html` fallback),
-  registered in production from `src/components/pwa/ServiceWorkerRegister.tsx`. Manifest/sw/offline
-  are excluded from the Supabase middleware matcher — otherwise logged-out fetches 307 to `/login`.
+- **PWA install, 2026-12-06 (PR #43, merged; fix branch `fix/pwa-assets-vercel-root`):** Tide is
+  now installable (Android + iOS home screen). No new deps — Next `app/manifest.ts` +
+  `app/apple-icon.png` conventions, a conservative service worker (cache-first for `/_next/static/`
+  only, network-first navigations, `/offline` fallback), registered in production from
+  `src/components/pwa/ServiceWorkerRegister.tsx`.
+  ⚠️ **Vercel gotcha (fixed after #43):** Vercel's framework root is `src/`, so the repo-root
+  `public/` folder is NOT served in production (the old `public/*.svg` 404 there too). #43 put
+  `sw.js`/`offline.html`/icons in `public/` → all 404 on prod. The fix serves every PWA asset from
+  `src/app`: icons imported into `manifest.ts` from `src/app/_pwa/` (emitted under
+  `/_next/static/media/`), and `sw.js`/`offline` as Route Handlers (`src/app/sw.js/route.ts`,
+  `src/app/offline/route.ts`). **Put any new static asset under `src/app` or `/_next/static`, never
+  repo-root `public/`.** Manifest/sw/offline are excluded from the Supabase middleware matcher —
+  otherwise logged-out fetches 307 to `/login`.
   ⚠️ Authenticated screens were audited for mobile overflow at the **code level only** (no Supabase
   creds in the build container); they already use `hidden md:flex` sidebar + bottom tabs and
   `overflow-x-auto` tables. A visual sweep on the preview, logged in, is still outstanding.
