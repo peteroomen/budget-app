@@ -57,18 +57,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <MobileNavProvider>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Header — 3-column grid: left | center (month picker) | right */}
-          <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b bg-background px-4 md:px-6">
+          <header className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b bg-background px-4 md:px-6">
             {/* Left: mobile hamburger + brand */}
-            <div className="flex items-center gap-3 md:hidden">
+            <div className="flex min-w-0 items-center gap-3 md:hidden">
               <MobileDrawer
                 profile={profile}
                 activeHouseholdId={activeHouseholdId}
                 activeHouseholdName={activeHouseholdName}
                 memberships={memberships}
               />
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <TideLogo size={24} />
-                <span className="font-display text-display-wordmark font-semibold">Tide</span>
+                <span className="hidden font-display text-display-wordmark font-semibold sm:inline">
+                  Tide
+                </span>
               </div>
             </div>
             {/* Left: desktop empty (keeps grid symmetric) */}
