@@ -28,7 +28,7 @@ export function SettingsTabs({
       onValueChange={(value) => router.push(`/settings?tab=${value}`)}
       className="space-y-6"
     >
-      <TabsList>
+      <TabsList className="w-full max-w-full justify-start overflow-x-auto">
         <TabsTrigger value="household">Household</TabsTrigger>
         <TabsTrigger value="accounts">Accounts</TabsTrigger>
         <TabsTrigger value="categories">Categories</TabsTrigger>

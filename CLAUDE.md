@@ -31,6 +31,20 @@ Core loop: import bank statements → AI categorises transactions → set budget
 > **Update this section at the end of every session.**
 
 - **Current phase:** Phase 5 — Polish (in progress). Phases 1–4 fully complete.
+- **Mobile header + settings tabs, 2026-12-07 (branch `fix/mobile-header-settings-tabs`):** Two
+  CSS-only clips found in the logged-in mobile sweep at 375px. (1) The app header bell was clipped
+  ~13px past the right edge — `grid-cols-[1fr_auto_1fr]` tracks could not shrink. Fix: side tracks
+  `minmax(0,1fr)`, `min-w-0` on the brand cells, and the "Tide" header wordmark hidden below `sm`
+  (logo + drawer still brand it). (2) The settings `TabsList` was `overflow-x: visible`, so "Danger
+  zone" was clipped and unreachable. Fix: `w-full max-w-full justify-start overflow-x-auto` at the
+  call site (`src/components/settings/SettingsTabs.tsx`). Verified at 375px against the live DOM
+  (no local Supabase creds). lint + type-check pass. No migration. See
+  `docs/work/2026-12-07-mobile-header-settings-tabs.md`.
+  ⚠️ **Prod config still open:** Summary and Chat fail on production — `TIDE_ANTHROPIC_API_KEY` is
+  not set in the Vercel project env. Set it before relying on the AI features.
+- **PWA mobile sweep done, 2026-12-07:** The logged-in sweep of all six authenticated screens at
+  375px found no page-level horizontal overflow. The two clips above were fixed; the AI-key config
+  gap and the empty-looking transactions filter dropdowns remain.
 - **ANZ CSV fix, 2026-12-06 (PR #42, merged):** The ANZ parser dropped rows whose only text was
   the `Type` column (e.g. `Debit Interest`, bank fees), which aborted the whole import. Fixed by
   falling back to `Type` in the ANZ description (`src/lib/parsers/bank-formats.ts`); the old
@@ -48,9 +62,9 @@ Core loop: import bank statements → AI categorises transactions → set budget
   `src/app/offline/route.ts`). **Put any new static asset under `src/app` or `/_next/static`, never
   repo-root `public/`.** Manifest/sw/offline are excluded from the Supabase middleware matcher —
   otherwise logged-out fetches 307 to `/login`.
-  ⚠️ Authenticated screens were audited for mobile overflow at the **code level only** (no Supabase
-  creds in the build container); they already use `hidden md:flex` sidebar + bottom tabs and
-  `overflow-x-auto` tables. A visual sweep on the preview, logged in, is still outstanding.
+  ✅ The logged-in mobile visual sweep (375px, all six authenticated screens) ran on 2026-12-07.
+  No page-level horizontal overflow. It found two small clips, now fixed on branch
+  `fix/mobile-header-settings-tabs` (see the 2026-12-07 entry above).
   See `docs/work/2026-12-06-pwa-install.md` + ADR 007. No migration.
 - **Chat write actions, 2026-09-01 (PR #39):** Chat write actions: budget caps (branch `claude/chat-budget-write-tool`).
   The chat assistant can now propose setting or clearing a category's cap. Two AI SDK tools
