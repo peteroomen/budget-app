@@ -227,3 +227,14 @@ Bank status also stores `recent_refreshed_at` (separate from any history refresh
   cron.
 
 No email is sent by this migration alone. See `docs/weekly-email-setup.md` for activation.
+
+## Push notifications
+
+- `push_subscriptions`: UUID id; `user_id` FK; `household_id` FK; `endpoint` unique; `p256dh`;
+  `auth`; `created_at`; nullable `failed_at`. RLS: a user reads, inserts (membership required)
+  and deletes only their own rows. The service role reads all to send and prunes dead endpoints.
+- `notification_events`: UUID id; `household_id` FK; `type`; `subject_key`; `period_key`;
+  `created_at`. UNIQUE `(household_id, type, subject_key, period_key)` makes each event fire
+  once. Service-only (RLS enabled, no client policies).
+
+No push is sent by this migration alone. See `docs/push-setup.md` for activation.

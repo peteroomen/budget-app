@@ -47,6 +47,22 @@ Core loop: import bank statements → AI categorises transactions → set budget
   `RESEND_API_KEY`/`EMAIL_FROM`/`APP_BASE_URL` are set in Vercel, and a `force=1` test send is
   checked. Migration not yet applied to production (runs with the deploy). See
   `docs/work/2026-12-07-weekly-email-digest.md`, `docs/weekly-email-setup.md` + ADR 008.
+- **Push notifications, 2026-12-07 (branch `feature/push-notifications`, stacked on
+  weekly-email):** Second notifications slice. Web push (VAPID, new `web-push` dep) for budget
+  events — cap crossing 80%/100%, a large single expense, a transaction imported with no
+  category. Evaluated after `finish_bank_sync` in the bank-sync cron and after `commitImport`,
+  via a pure classifier `src/lib/push/classify.ts` + an orchestrator `evaluate.ts` (DI repo +
+  sender) + service entry `service.ts`; reuses `summary-calc`/`household_financial_snapshot`.
+  Migration `20261207000001_push_notifications.sql`: `push_subscriptions` (user-managed via RLS)
+  and `notification_events` (UNIQUE `(household_id,type,subject_key,period_key)` → fire once).
+  Service worker gained `push` + `notificationclick` handlers. Settings → Household has a
+  per-device subscribe + "Send test" control. Deterministic content, no AI. 69 tests pass
+  (push.test + push-database), lint + type-check + build pass. ⚠️ **Ships off.**
+  `PUSH_NOTIFICATIONS_ENABLED` stays false, and real after-sync evaluation stays off, until the
+  live bank feed is confirmed; VAPID keys are operator-generated (`npx web-push
+generate-vapid-keys`), never committed. **Depends on the weekly-email migration/code** (the
+  RPC + `summary-calc`), so it is stacked on that branch. See
+  `docs/work/2026-12-07-notifications-push-events.md`, `docs/push-setup.md` + ADR 009.
 - **Mobile header + settings tabs, 2026-12-07 (branch `fix/mobile-header-settings-tabs`):** Two
   CSS-only clips found in the logged-in mobile sweep at 375px. (1) The app header bell was clipped
   ~13px past the right edge — `grid-cols-[1fr_auto_1fr]` tracks could not shrink. Fix: side tracks
