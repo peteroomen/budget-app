@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { HouseholdsPanel } from '@/components/settings/HouseholdsPanel'
 import { WeeklyEmailToggle } from '@/components/settings/WeeklyEmailToggle'
+import { PushToggle } from '@/components/settings/PushToggle'
 import type { HouseholdMembership } from '@/types'
 
 interface HouseholdContentProps {
@@ -105,6 +106,7 @@ export function HouseholdContent({
       </Card>
 
       <WeeklyEmailToggle initialOptIn={weeklyEmailOptIn} />
+      <PushToggle />
     </div>
   )
 }

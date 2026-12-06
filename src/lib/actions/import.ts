@@ -9,6 +9,7 @@ import {
   validDescription,
 } from '@/lib/import/validation'
 import { selectNewOccurrences } from '@/lib/import/duplicates'
+import { evaluateHouseholdPush } from '@/lib/push/service'
 import Anthropic from '@anthropic-ai/sdk'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
@@ -279,6 +280,26 @@ export async function commitImport(draftId: string): Promise<CommitResult> {
       }
     for (const path of ['/transactions', '/import', '/dashboard', '/budgets', '/summary', '/chat'])
       revalidatePath(path)
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('household_id')
+          .eq('id', user.id)
+          .maybeSingle()
+        if (profile?.household_id) {
+          await evaluateHouseholdPush({
+            householdId: profile.household_id,
+            sinceIso: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+          })
+        }
+      }
+    } catch {
+      // Push must never block the import result.
+    }
     return { error: null, stats: data }
   } catch {
     return { error: 'Import confirmation could not be verified. Retry this preview safely.' }
