@@ -5,6 +5,10 @@
     {
       "path": "/api/cron/bank-sync",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/weekly-email",
+      "schedule": "0 19 * * *"
     }
   ]
 }

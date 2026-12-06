@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAccounts } from '@/lib/queries/accounts'
 import { getCategories } from '@/lib/queries/categories'
 import { getHouseholdSettings } from '@/lib/queries/household'
+import { getWeeklyEmailOptIn } from '@/lib/queries/email-prefs'
 import { getCurrentUserContext } from '@/lib/queries/profile'
 import { SettingsTabs } from '@/components/settings/SettingsTabs'
 import { HouseholdContent } from '@/components/settings/HouseholdContent'
@@ -34,11 +35,12 @@ export default async function SettingsPage({
 
   const isAdmin = user?.app_metadata?.role === 'admin'
 
-  const [accounts, categories, household, ctx] = await Promise.all([
+  const [accounts, categories, household, ctx, weeklyEmailOptIn] = await Promise.all([
     getAccounts(),
     getCategories(),
     getHouseholdSettings(),
     getCurrentUserContext(),
+    getWeeklyEmailOptIn(),
   ])
 
   return (
@@ -58,6 +60,7 @@ export default async function SettingsPage({
             expectedMonthlyIncomeCents={household?.expected_monthly_income_cents ?? null}
             memberships={ctx?.memberships ?? []}
             activeHouseholdId={ctx?.activeHouseholdId ?? null}
+            weeklyEmailOptIn={weeklyEmailOptIn}
             openCreateByDefault={openCreate}
           />
         }

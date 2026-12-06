@@ -31,6 +31,22 @@ Core loop: import bank statements → AI categorises transactions → set budget
 > **Update this section at the end of every session.**
 
 - **Current phase:** Phase 5 — Polish (in progress). Phases 1–4 fully complete.
+- **Weekly email digest, 2026-12-07 (branch `feature/weekly-email-digest`):** First
+  notifications slice. A daily Vercel cron (`src/app/api/cron/weekly-email/route.ts`, Bearer
+  `CRON_SECRET`) sends a deterministic Monday (Pacific/Auckland) summary — income, spend, net,
+  categories over/near cap, review count, bank-freshness — via **Resend's HTTP API with
+  `fetch` (no SDK dep)**. Reuses the summary maths: extracted to a pure
+  `src/lib/finance/summary-calc.ts` that `getSummaryContext` and the digest both call. Service
+  access through a new `security definer` RPC `household_financial_snapshot(uuid,date,date)`
+  (service-role grant only). Migration `20261207000000_weekly_email.sql`: `email_prefs`
+  (per-member opt-in + unsubscribe token, user-managed via RLS) and `email_send_log` (UNIQUE
+  `(household_id,kind,period_key)` → one send per ISO week). Tokenised
+  `/api/email/unsubscribe`; both new routes bypass the Supabase middleware. Per-member toggle
+  in Settings → Household. 56 tests pass (3 new files), lint + type-check + build pass.
+  ⚠️ **Ships off.** `WEEKLY_EMAIL_ENABLED` stays false until a Resend domain is verified,
+  `RESEND_API_KEY`/`EMAIL_FROM`/`APP_BASE_URL` are set in Vercel, and a `force=1` test send is
+  checked. Migration not yet applied to production (runs with the deploy). See
+  `docs/work/2026-12-07-weekly-email-digest.md`, `docs/weekly-email-setup.md` + ADR 008.
 - **Mobile header + settings tabs, 2026-12-07 (branch `fix/mobile-header-settings-tabs`):** Two
   CSS-only clips found in the logged-in mobile sweep at 375px. (1) The app header bell was clipped
   ~13px past the right edge — `grid-cols-[1fr_auto_1fr]` tracks could not shrink. Fix: side tracks

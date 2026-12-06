@@ -8,12 +8,14 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { HouseholdsPanel } from '@/components/settings/HouseholdsPanel'
+import { WeeklyEmailToggle } from '@/components/settings/WeeklyEmailToggle'
 import type { HouseholdMembership } from '@/types'
 
 interface HouseholdContentProps {
   expectedMonthlyIncomeCents: number | null
   memberships: HouseholdMembership[]
   activeHouseholdId: string | null
+  weeklyEmailOptIn: boolean
   openCreateByDefault?: boolean
 }
 
@@ -26,6 +28,7 @@ export function HouseholdContent({
   expectedMonthlyIncomeCents,
   memberships,
   activeHouseholdId,
+  weeklyEmailOptIn,
   openCreateByDefault = false,
 }: HouseholdContentProps) {
   const [value, setValue] = useState(centsToDollars(expectedMonthlyIncomeCents))
@@ -100,6 +103,8 @@ export function HouseholdContent({
           </form>
         </CardContent>
       </Card>
+
+      <WeeklyEmailToggle initialOptIn={weeklyEmailOptIn} />
     </div>
   )
 }

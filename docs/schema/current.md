@@ -209,3 +209,21 @@ The preceding `20260831000000_global_budget_caps.sql` migration removes `budgets
 No production bank connection is enabled by this migration alone. See `docs/anz-setup.md` for activation steps.
 
 Bank status also stores `recent_refreshed_at` (separate from any history refresh), `initial_history_complete`, `sync_pending` and `last_attempt_at`. The worker rotates attempts fairly and returns a distinct busy/continuing result. `financial_snapshot` includes household-scoped `bankLinks` in the same MVCC snapshot, so recap/chat can qualify stale or incomplete data.
+
+## Weekly email
+
+- `email_prefs`: PK `(household_id, user_id)`; `weekly_opt_in` boolean default true;
+  `unsubscribe_token` uuid unique default `gen_random_uuid()`; timestamps with an
+  `updated_at` touch trigger. RLS: a member reads, inserts and updates only their own row,
+  and insert requires membership of that household. The service role bypasses RLS.
+- `email_send_log`: UUID id; `household_id` FK; `kind`; `period_key` (ISO week);
+  `recipients` jsonb; `status`; nullable `error`; `sent_at`; `created_at`. UNIQUE
+  `(household_id, kind, period_key)` enforces one send per week per household. Service-only
+  (RLS enabled, no client policies).
+- `household_financial_snapshot(uuid, date, date)`: `security definer` variant of
+  `financial_snapshot` that takes the household explicitly (no user session), excludes
+  `bank_removed_at` rows and includes household-scoped `bankLinks`. Execute is revoked from
+  public/anon/authenticated and granted only to the service role. It serves the weekly-email
+  cron.
+
+No email is sent by this migration alone. See `docs/weekly-email-setup.md` for activation.
