@@ -81,6 +81,19 @@ test('push schema: subscription RLS and event dedupe', async (t) => {
     assert.equal((await db.query('select * from push_subscriptions')).rows.length, 0)
   })
 
+  await t.test('re-saving an endpoint updates only the owner row', async () => {
+    const upsert = (id, hh) =>
+      db.query(
+        "insert into push_subscriptions(user_id,household_id,endpoint,p256dh,auth) values ($1,$2,'https://push/mine','p2','a2') on conflict (endpoint) do update set p256dh=excluded.p256dh, auth=excluded.auth, failed_at=null",
+        [id, hh]
+      )
+    await asUser()
+    await upsert(user, household)
+    assert.equal((await value("select p256dh from push_subscriptions where endpoint='https://push/mine'")).p256dh, 'p2')
+    await asUser(other)
+    await assert.rejects(upsert(other, foreign), /row-level security/)
+  })
+
   await t.test('notification events are service-only and unique per key', async () => {
     await asUser()
     await assert.rejects(

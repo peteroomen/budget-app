@@ -71,8 +71,10 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client) {
-          if ('navigate' in client) client.navigate(url)
-          return client.focus()
+          return client
+            .focus()
+            .then((c) => ('navigate' in c ? c.navigate(url) : c))
+            .catch(() => self.clients.openWindow(url))
         }
       }
       if (self.clients.openWindow) return self.clients.openWindow(url)

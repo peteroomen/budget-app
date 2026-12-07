@@ -39,6 +39,17 @@ create policy "Insert own push subscriptions" on public.push_subscriptions
     )
   );
 
+create policy "Update own push subscriptions" on public.push_subscriptions
+  for update to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.household_members m
+      where m.household_id = push_subscriptions.household_id and m.user_id = auth.uid()
+    )
+  );
+
 create policy "Delete own push subscriptions" on public.push_subscriptions
   for delete to authenticated
   using (user_id = auth.uid());
