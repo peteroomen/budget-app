@@ -3,6 +3,7 @@ export interface EmailMessage {
   subject: string
   html: string
   text: string
+  headers?: Record<string, string>
 }
 
 export type EmailSender = (msg: EmailMessage) => Promise<{ ok: boolean; error?: string }>
@@ -23,6 +24,7 @@ export function resendSender(apiKey: string, from: string): EmailSender {
           subject: msg.subject,
           html: msg.html,
           text: msg.text,
+          ...(msg.headers ? { headers: msg.headers } : {}),
         }),
       })
       if (!res.ok) return { ok: false, error: `resend_${res.status}` }

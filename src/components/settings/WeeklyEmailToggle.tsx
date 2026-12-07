@@ -31,8 +31,8 @@ export function WeeklyEmailToggle({ initialOptIn }: { initialOptIn: boolean }) {
           <div className="space-y-1">
             <Label htmlFor="weekly-email">Weekly email</Label>
             <p className="text-xs text-muted-foreground">
-              A Monday summary of this month&rsquo;s spend, budgets, and anything that needs review.
-              This setting applies to you only.
+              A Monday summary of spend, budgets, and anything that needs review. The first Monday
+              of each month recaps the previous month. This setting applies to you only.
             </p>
           </div>
           <Switch id="weekly-email" checked={optIn} disabled={pending} onCheckedChange={onChange} />

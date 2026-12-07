@@ -1,10 +1,11 @@
 import { bankWarnings } from '@/lib/bank/status'
 import { budgetState } from '@/lib/finance/amounts'
 import { summaryFromSnapshot } from '@/lib/finance/summary-calc'
-import { HOUSEHOLD_TIMEZONE, monthStatus, nzDate } from '@/lib/utils/month'
+import { HOUSEHOLD_TIMEZONE, monthStatus, nzDate, prevMonth } from '@/lib/utils/month'
 import type { FinancialSnapshot } from '@/lib/queries/financial-snapshot'
 
 export const WEEKLY_SEND_WEEKDAY = 'Monday'
+export const RECAP_DAYS = 7
 
 export interface DigestCategory {
   name: string
@@ -19,6 +20,7 @@ export interface WeeklyDigest {
   monthLabel: string
   periodKey: string
   status: 'in_progress' | 'closed' | 'future'
+  recap: boolean
   dayOfMonth: number | null
   daysInMonth: number
   income_cents: number
@@ -34,6 +36,13 @@ export interface WeeklyDigest {
 
 export function monthOf(now: Date): string {
   return nzDate(now).slice(0, 7)
+}
+
+/** In the first RECAP_DAYS of a month the digest recaps the whole previous month. */
+export function digestMonth(now: Date): string {
+  const today = nzDate(now)
+  const month = today.slice(0, 7)
+  return Number(today.slice(8, 10)) <= RECAP_DAYS ? prevMonth(month) : month
 }
 
 /** ISO 8601 week key, e.g. 2026-W49. Used as the once-per-week dedupe key. */
@@ -66,7 +75,7 @@ export function shouldSendToday(now: Date): boolean {
 }
 
 export function buildWeeklyDigest(snapshot: FinancialSnapshot, now: Date): WeeklyDigest {
-  const month = monthOf(now)
+  const month = digestMonth(now)
   const ctx = summaryFromSnapshot(snapshot, month, now)
   const status = monthStatus(month, now)
 
@@ -97,6 +106,7 @@ export function buildWeeklyDigest(snapshot: FinancialSnapshot, now: Date): Weekl
     monthLabel: ctx.monthLabel,
     periodKey: periodKeyFor(now),
     status: status.status,
+    recap: status.status === 'closed',
     dayOfMonth: status.dayOfMonth,
     daysInMonth: status.daysInMonth,
     income_cents: ctx.income_cents,
@@ -149,12 +159,13 @@ export function renderWeeklyEmail(digest: WeeklyDigest, opts: RenderOptions): Re
 
   const netLabel = `${fmt(Math.abs(digest.net_cents))} ${digest.net_cents >= 0 ? 'saved' : 'over'}`
   const greeting = opts.recipientName ? `Hi ${opts.recipientName},` : 'Hi,'
-  const subject = `Tide weekly update — ${digest.monthLabel}`
+  const heading = digest.recap ? 'Tide monthly recap' : 'Tide weekly update'
+  const subject = `${heading} — ${digest.monthLabel}`
 
   const textLines: string[] = [
     greeting,
     '',
-    `Weekly update for ${digest.monthLabel}. ${paceLine}`,
+    `${digest.recap ? 'Recap' : 'Weekly update'} for ${digest.monthLabel}. ${paceLine}`,
     '',
     `Income: ${fmt(digest.income_cents)}`,
     `Spend: ${fmt(digest.spend_cents)}`,
@@ -222,7 +233,7 @@ export function renderWeeklyEmail(digest: WeeklyDigest, opts: RenderOptions): Re
 
   const html = `<!doctype html><html><body style="margin:0;background:#f6f5f2;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c1c1c">
 <div style="max-width:560px;margin:0 auto;padding:24px">
-  <h1 style="font-size:20px;margin:0 0 4px">Tide weekly update</h1>
+  <h1 style="font-size:20px;margin:0 0 4px">${heading}</h1>
   <p style="color:#6b6b6b;margin:0 0 16px;font-size:14px">${escapeHtml(digest.monthLabel)} · ${escapeHtml(paceLine)}</p>
   <p style="font-size:14px;margin:0 0 16px">${escapeHtml(greeting)}</p>
   <table style="width:100%;border-collapse:collapse;font-size:15px">

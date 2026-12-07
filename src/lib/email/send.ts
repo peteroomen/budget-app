@@ -1,7 +1,7 @@
 import { monthDateRange, prevMonth } from '@/lib/utils/month'
 import {
   buildWeeklyDigest,
-  monthOf,
+  digestMonth,
   periodKeyFor,
   renderWeeklyEmail,
   shouldSendToday,
@@ -72,7 +72,7 @@ export async function runWeeklyEmails(opts: RunOptions): Promise<RunResult> {
     return { periodKey, skippedWeekday: true, households: [] }
   }
 
-  const month = monthOf(now)
+  const month = digestMonth(now)
   const to = monthDateRange(month).dateTo
   const from = monthDateRange(prevMonth(month)).dateFrom
 
@@ -124,6 +124,10 @@ export async function runWeeklyEmails(opts: RunOptions): Promise<RunResult> {
         subject: email.subject,
         html: email.html,
         text: email.text,
+        headers: {
+          'List-Unsubscribe': `<${unsubscribeUrl}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
       })
       sentRecipients.push({
         userId: r.userId,
