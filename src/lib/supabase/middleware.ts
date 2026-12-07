@@ -3,6 +3,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 const PUBLIC_PATHS = ['/login', '/auth/callback', '/auth/confirm']
 
+// These endpoints authenticate themselves (cron secret) or a one-time token;
+// they must not run through browser-cookie auth or redirect logged-out callers.
+const SELF_AUTH_PATHS = ['/api/cron/', '/api/email/unsubscribe']
+
 // SupabaseAuthClient extends GoTrueClient at runtime but certain build environments
 // (Vercel + pnpm@10 strict isolation) fail to resolve the inherited getUser() method.
 // We inline the minimal type we need rather than importing GoTrueClient, since
@@ -12,8 +16,8 @@ type AuthWithGetUser = {
 }
 
 export async function updateSession(request: NextRequest) {
-  // This exact endpoint authenticates its own cron secret; it must not use browser cookies.
-  if (request.nextUrl.pathname === '/api/cron/bank-sync') return NextResponse.next({ request })
+  if (SELF_AUTH_PATHS.some((p) => request.nextUrl.pathname.startsWith(p)))
+    return NextResponse.next({ request })
 
   let supabaseResponse = NextResponse.next({
     request,

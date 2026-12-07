@@ -1,0 +1,245 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const {
+  isoWeekKey,
+  periodKeyFor,
+  shouldSendToday,
+  buildWeeklyDigest,
+  renderWeeklyEmail,
+} = require('../src/lib/email/digest.ts')
+const { runWeeklyEmails } = require('../src/lib/email/send.ts')
+
+const MONDAY = new Date('2026-12-13T20:00:00Z') // NZ 2026-12-14, Monday
+const TUESDAY = new Date('2026-12-14T20:00:00Z') // NZ 2026-12-15, Tuesday
+
+function snapshot(overrides = {}) {
+  return {
+    household: { id: 'h1', name: 'Oomen', expected_monthly_income_cents: 500000 },
+    categories: [
+      { id: 'c1', type: 'expense', name: 'Groceries', color: '#111' },
+      { id: 'c2', type: 'expense', name: 'Dining', color: '#222' },
+      { id: 'c3', type: 'income', name: 'Salary', color: '#333' },
+    ],
+    budgets: [
+      { category_id: 'c1', amount_cents: 20000 },
+      { category_id: 'c2', amount_cents: 10000 },
+    ],
+    transactions: [
+      tx({ amount_cents: -25000, category_id: 'c1', type: 'expense', name: 'Groceries' }),
+      tx({ amount_cents: -8500, category_id: 'c2', type: 'expense', name: 'Dining' }),
+      tx({ amount_cents: 500000, category_id: 'c3', type: 'income', name: 'Salary' }),
+      tx({ amount_cents: -3000, category_id: null, type: null, name: null, date: '2026-12-11' }),
+    ],
+    bankLinks: [],
+    ...overrides,
+  }
+}
+
+function tx({ amount_cents, category_id, type, name, date = '2026-12-05' }) {
+  return {
+    id: `t_${Math.random()}`,
+    account_id: 'a1',
+    date,
+    amount_cents,
+    merchant_name: name ?? 'UNKNOWN',
+    description: name ?? 'UNKNOWN',
+    notes: null,
+    category_id,
+    is_recurring: false,
+    category: category_id ? { name, color: '#000', type } : null,
+  }
+}
+
+const staleLink = {
+  id: 'l1',
+  account_id: 'a1',
+  household_id: 'h1',
+  owner_id: 'u1',
+  provider_user_id: 'pu',
+  provider_account_id: 'pa',
+  name: 'ANZ',
+  enabled: true,
+  cutover_date: '2026-12-01',
+  history_cursor: '',
+  last_success_at: null,
+  refreshed_at: null,
+  last_recent_date: '2026-12-01',
+  error_code: null,
+  recent_refreshed_at: null,
+  initial_history_complete: true,
+  sync_pending: false,
+}
+
+test('isoWeekKey and periodKey use the ISO week year', () => {
+  assert.equal(isoWeekKey('2026-01-01'), '2026-W01')
+  assert.equal(isoWeekKey('2026-12-14'), '2026-W51')
+  assert.equal(isoWeekKey('2027-01-01'), '2026-W53')
+  assert.equal(periodKeyFor(MONDAY), '2026-W51')
+})
+
+test('shouldSendToday is true only on Monday in NZ time', () => {
+  assert.equal(shouldSendToday(MONDAY), true)
+  assert.equal(shouldSendToday(TUESDAY), false)
+})
+
+test('digest computes totals, flags caps, counts review, carries freshness', () => {
+  const d = buildWeeklyDigest(snapshot({ bankLinks: [staleLink] }), MONDAY)
+  assert.equal(d.month, '2026-12')
+  assert.equal(d.income_cents, 500000)
+  assert.equal(d.spend_cents, 36500)
+  assert.equal(d.net_cents, 463500)
+  assert.deepEqual(
+    d.overCategories.map((c) => c.name),
+    ['Groceries']
+  )
+  assert.equal(d.overCategories[0].percent, 125)
+  assert.deepEqual(
+    d.approachingCategories.map((c) => c.name),
+    ['Dining']
+  )
+  assert.equal(d.approachingCategories[0].percent, 85)
+  assert.equal(d.reviewCount, 1)
+  assert.equal(d.bankWarnings.length, 1)
+  assert.match(d.bankWarnings[0], /ANZ:/)
+})
+
+test('a transfer never counts as spend or income', () => {
+  const snap = snapshot({
+    categories: [{ id: 'c4', type: 'transfer', name: 'Savings', color: '#444' }],
+    budgets: [],
+    transactions: [tx({ amount_cents: -100000, category_id: 'c4', type: 'transfer', name: 'Savings' })],
+    bankLinks: [],
+  })
+  const d = buildWeeklyDigest(snap, MONDAY)
+  assert.equal(d.spend_cents, 0)
+  assert.equal(d.income_cents, 0)
+})
+
+test('render includes subject, over cap, review count, unsubscribe link', () => {
+  const d = buildWeeklyDigest(snapshot({ bankLinks: [staleLink] }), MONDAY)
+  const email = renderWeeklyEmail(d, {
+    recipientName: 'Peter',
+    unsubscribeUrl: 'https://app.test/api/email/unsubscribe?token=tok-123',
+    appUrl: 'https://app.test',
+  })
+  assert.match(email.subject, /December 2026/)
+  assert.match(email.html, /Groceries/)
+  assert.match(email.html, /token=tok-123/)
+  assert.match(email.html, /need a category/)
+  assert.match(email.text, /Over cap/)
+  assert.match(email.text, /Unsubscribe:/)
+})
+
+function repo(overrides = {}) {
+  const recorded = []
+  const base = {
+    recorded,
+    households: async () => ['h1'],
+    sentStatus: async () => null,
+    snapshot: async () => snapshot(),
+    recipients: async () => [
+      { userId: 'u1', email: 'peter@example.test', name: 'Peter', optIn: true, token: 'tok-1' },
+    ],
+    recordSend: async (entry) => {
+      recorded.push(entry)
+    },
+  }
+  return { ...base, ...overrides }
+}
+
+function sender(result = { ok: true }) {
+  const sent = []
+  const fn = async (msg) => {
+    sent.push(msg)
+    return typeof result === 'function' ? result(msg) : result
+  }
+  fn.sent = sent
+  return fn
+}
+
+test('no send off the target weekday unless forced', async () => {
+  const r = repo()
+  const s = sender()
+  const out = await runWeeklyEmails({ repo: r, send: s, appUrl: 'https://app.test', now: TUESDAY })
+  assert.equal(out.skippedWeekday, true)
+  assert.equal(s.sent.length, 0)
+  assert.equal(r.recorded.length, 0)
+
+  const forced = await runWeeklyEmails({
+    repo: repo(),
+    send: s,
+    appUrl: 'https://app.test',
+    now: TUESDAY,
+    force: true,
+  })
+  assert.equal(forced.skippedWeekday, false)
+  assert.equal(s.sent.length, 1)
+})
+
+test('a prior successful send in the same week is not repeated', async () => {
+  const r = repo({ sentStatus: async () => 'sent' })
+  const s = sender()
+  const out = await runWeeklyEmails({ repo: r, send: s, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(out.households[0].status, 'already_sent')
+  assert.equal(s.sent.length, 0)
+})
+
+test('opt-out and missing email are not emailed', async () => {
+  const optedOut = repo({
+    recipients: async () => [
+      { userId: 'u1', email: 'a@example.test', name: null, optIn: false, token: 'tok-1' },
+    ],
+  })
+  const s1 = sender()
+  const o1 = await runWeeklyEmails({ repo: optedOut, send: s1, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(o1.households[0].status, 'no_recipients')
+  assert.equal(s1.sent.length, 0)
+
+  const noEmail = repo({
+    recipients: async () => [
+      { userId: 'u1', email: null, name: null, optIn: true, token: 'tok-1' },
+    ],
+  })
+  const s2 = sender()
+  const o2 = await runWeeklyEmails({ repo: noEmail, send: s2, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(o2.households[0].status, 'no_recipients')
+  assert.equal(s2.sent.length, 0)
+})
+
+test('the unsubscribe link carries the recipient token', async () => {
+  const s = sender()
+  await runWeeklyEmails({ repo: repo(), send: s, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(s.sent.length, 1)
+  assert.match(s.sent[0].html, /api\/email\/unsubscribe\?token=tok-1/)
+})
+
+test('a snapshot failure is isolated and nothing is recorded', async () => {
+  const r = repo({
+    snapshot: async () => {
+      throw new Error('rpc failed')
+    },
+  })
+  const s = sender()
+  const out = await runWeeklyEmails({ repo: r, send: s, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(out.households[0].status, 'snapshot_error')
+  assert.equal(s.sent.length, 0)
+  assert.equal(r.recorded.length, 0)
+})
+
+test('a partial delivery is recorded as partial', async () => {
+  let n = 0
+  const r = repo({
+    recipients: async () => [
+      { userId: 'u1', email: 'a@example.test', name: 'A', optIn: true, token: 'tok-a' },
+      { userId: 'u2', email: 'b@example.test', name: 'B', optIn: true, token: 'tok-b' },
+    ],
+  })
+  const s = sender(() => {
+    n += 1
+    return n === 1 ? { ok: true } : { ok: false, error: 'resend_500' }
+  })
+  const out = await runWeeklyEmails({ repo: r, send: s, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(out.households[0].status, 'partial')
+  assert.equal(out.households[0].sent, 1)
+  assert.equal(r.recorded[0].status, 'partial')
+})
