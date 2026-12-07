@@ -39,8 +39,9 @@ export async function categoriseMerchantsWithClaude(
     apiKey: process.env.TIDE_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
   })
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 4096,
+    model: 'claude-sonnet-5-5',
+    max_tokens: 8000,
+    output_config: { effort: 'low' },
     messages: [
       {
         role: 'user',
@@ -77,8 +78,8 @@ ${indexedList}`,
   })
 
   if (response.stop_reason !== 'end_turn') throw new Error('Incomplete categorisation')
-  const first = response.content[0]
-  if (!first || first.type !== 'text') throw new Error('Invalid categorisation response')
+  const first = response.content.find((block) => block.type === 'text')
+  if (!first) throw new Error('Invalid categorisation response')
 
   const raw = first.text
     .trim()

@@ -66,8 +66,9 @@ async function handlePdf(
     apiKey: process.env.TIDE_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
   })
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5-5',
     max_tokens: 16000,
+    output_config: { effort: 'low' },
     messages: [
       {
         role: 'user',
@@ -99,8 +100,8 @@ Example of the required format (compact, no whitespace):
 
   if (response.stop_reason !== 'end_turn')
     return { error: 'PDF extraction was incomplete. Try a smaller statement or CSV export.' }
-  const first = response.content[0]
-  if (!first || first.type !== 'text') return { error: 'Unexpected response from Claude' }
+  const first = response.content.find((block) => block.type === 'text')
+  if (!first) return { error: 'Unexpected response from Claude' }
 
   const raw = first.text
     .trim()

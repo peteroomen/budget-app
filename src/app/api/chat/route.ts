@@ -3,8 +3,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { getChatContext, formatChatContext, currentMonth } from '@/lib/queries/chat-context'
 import { budgetWriteTools } from '@/lib/ai/budget-tools'
 
-// Current Claude 5 family model. Tool-calling reliability is why this matters here.
-const MODEL = 'claude-opus-5'
+const MODEL = 'claude-sonnet-5-5'
 
 const BASE_SYSTEM_PROMPT = `You are a helpful budget assistant for a New Zealand household.
 
@@ -51,7 +50,8 @@ export async function POST(req: Request) {
     model: anthropic(MODEL),
     system: systemPrompt,
     messages: await convertToModelMessages(messages),
-    maxOutputTokens: 2048,
+    maxOutputTokens: 8000,
+    providerOptions: { anthropic: { effort: 'medium' } },
     // These tools have no `execute` on purpose: the call streams to the browser, the user
     // approves it in a card, and the write runs client-side through the budget server
     // actions. Nothing here touches the database. See src/lib/ai/budget-tools.ts and
