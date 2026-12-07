@@ -1,5 +1,8 @@
 // Served from src/app so it ships in the Next build output. The repo-root
 // public/ folder is not served in production (Vercel's framework root is src/).
+import badge from '../_pwa/badge-96.png'
+import icon from '../_pwa/icon-192.png'
+
 export const dynamic = 'force-static'
 
 const SOURCE = `
@@ -58,8 +61,8 @@ self.addEventListener('push', (event) => {
     body: payload.body || '',
     tag: payload.tag || undefined,
     data: { url: payload.url || '/' },
-    icon: '/icon.svg',
-    badge: '/icon.svg',
+    icon: '${icon.src}',
+    badge: '${badge.src}',
   }
   event.waitUntil(self.registration.showNotification(payload.title || 'Tide', options))
 })
