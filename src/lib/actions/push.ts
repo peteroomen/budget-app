@@ -80,11 +80,16 @@ export async function sendTestPush(): Promise<{ error: string | null; sent?: num
   if (error) return { error: error.message }
   if (!subs || subs.length === 0) return { error: 'No subscription on this device yet' }
 
-  const send = webPushSender({
-    publicKey: config.publicKey,
-    privateKey: config.privateKey,
-    subject: config.subject,
-  })
+  let send
+  try {
+    send = webPushSender({
+      publicKey: config.publicKey,
+      privateKey: config.privateKey,
+      subject: config.subject,
+    })
+  } catch {
+    return { error: 'Push keys on the server are not valid' }
+  }
   let sent = 0
   for (const sub of subs) {
     const res = await send(sub, {

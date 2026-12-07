@@ -1,4 +1,4 @@
-import webpush from 'web-push'
+import { sendNotification, setVapidDetails } from 'web-push'
 import type { PushMessage, PushSender, PushSubscriptionRecord } from './types'
 
 export function webPushSender(vapid: {
@@ -6,10 +6,10 @@ export function webPushSender(vapid: {
   privateKey: string
   subject: string
 }): PushSender {
-  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey)
+  setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey)
   return async (sub: PushSubscriptionRecord, msg: PushMessage) => {
     try {
-      await webpush.sendNotification(
+      await sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         JSON.stringify(msg)
       )
