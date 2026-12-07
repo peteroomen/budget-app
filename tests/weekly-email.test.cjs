@@ -4,6 +4,7 @@ const {
   isoWeekKey,
   periodKeyFor,
   shouldSendToday,
+  digestMonth,
   buildWeeklyDigest,
   renderWeeklyEmail,
 } = require('../src/lib/email/digest.ts')
@@ -11,6 +12,7 @@ const { runWeeklyEmails } = require('../src/lib/email/send.ts')
 
 const MONDAY = new Date('2026-12-13T20:00:00Z') // NZ 2026-12-14, Monday
 const TUESDAY = new Date('2026-12-14T20:00:00Z') // NZ 2026-12-15, Tuesday
+const FIRST_MONDAY = new Date('2026-12-06T20:00:00Z') // NZ 2026-12-07, Monday, day 7
 
 function snapshot(overrides = {}) {
   return {
@@ -242,4 +244,57 @@ test('a partial delivery is recorded as partial', async () => {
   assert.equal(out.households[0].status, 'partial')
   assert.equal(out.households[0].sent, 1)
   assert.equal(r.recorded[0].status, 'partial')
+})
+
+test('the first Monday of a month recaps the whole previous month', () => {
+  assert.equal(digestMonth(FIRST_MONDAY), '2026-11')
+  assert.equal(digestMonth(MONDAY), '2026-12')
+  assert.equal(digestMonth(new Date('2026-12-07T20:00:00Z')), '2026-12') // NZ day 8
+
+  const snap = snapshot({
+    transactions: [
+      tx({ amount_cents: -25000, category_id: 'c1', type: 'expense', name: 'Groceries', date: '2026-11-20' }),
+      tx({ amount_cents: -9000, category_id: 'c2', type: 'expense', name: 'Dining', date: '2026-12-03' }),
+    ],
+  })
+  const d = buildWeeklyDigest(snap, FIRST_MONDAY)
+  assert.equal(d.month, '2026-11')
+  assert.equal(d.recap, true)
+  assert.equal(d.status, 'closed')
+  assert.equal(d.spend_cents, 25000)
+  assert.deepEqual(d.overCategories.map((c) => c.name), ['Groceries'])
+
+  const email = renderWeeklyEmail(d, {
+    recipientName: null,
+    unsubscribeUrl: 'https://app.test/api/email/unsubscribe?token=t',
+    appUrl: 'https://app.test',
+  })
+  assert.match(email.subject, /^Tide monthly recap — November 2026$/)
+  assert.match(email.html, /Tide monthly recap/)
+
+  const mid = buildWeeklyDigest(snapshot(), MONDAY)
+  assert.equal(mid.recap, false)
+  assert.match(renderWeeklyEmail(mid, { recipientName: null, unsubscribeUrl: 'u', appUrl: 'a' }).subject, /^Tide weekly update/)
+})
+
+test('a recap send loads the recap month and the month before it', async () => {
+  const ranges = []
+  const r = repo({
+    snapshot: async (_h, from, to) => {
+      ranges.push([from, to])
+      return snapshot()
+    },
+  })
+  await runWeeklyEmails({ repo: r, send: sender(), appUrl: 'https://app.test', now: FIRST_MONDAY })
+  assert.deepEqual(ranges, [['2026-10-01', '2026-11-30']])
+})
+
+test('every send carries one-click List-Unsubscribe headers', async () => {
+  const s = sender()
+  await runWeeklyEmails({ repo: repo(), send: s, appUrl: 'https://app.test', now: MONDAY })
+  assert.equal(
+    s.sent[0].headers['List-Unsubscribe'],
+    '<https://app.test/api/email/unsubscribe?token=tok-1>'
+  )
+  assert.equal(s.sent[0].headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
 })

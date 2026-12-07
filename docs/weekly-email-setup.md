@@ -15,9 +15,12 @@ Like the ANZ feed, the digest ships **off**. It stays off until the steps below 
   weekday gate avoids weekly-cron limits and daylight-saving drift.
 - A unique `(household_id, kind, period_key)` row in `email_send_log`, where `period_key`
   is the ISO week, guarantees one send per week per household, safe across retries.
+- On a Monday in days 1–7 of a month the email recaps the whole previous month. Later
+  Mondays report the current month to date.
 - Recipients are household members with an email and `weekly_opt_in = true`. Each email
-  carries a tokenised unsubscribe link (`/api/email/unsubscribe?token=…`) that flips the
-  member's opt-in off with no login.
+  carries a tokenised unsubscribe link (`/api/email/unsubscribe?token=…`) and RFC 8058
+  `List-Unsubscribe` one-click headers. A GET of the link only shows a confirm button,
+  because mail scanners open links. The POST turns the member's opt-in off with no login.
 
 ## Activation steps (all performed by Peter)
 
