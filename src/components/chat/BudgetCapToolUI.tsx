@@ -70,12 +70,15 @@ export function SetBudgetCapToolUI({ args, status, result, addResult }: Props<Se
   const target = amountCents ?? 0
   const current =
     category.capCents === null ? 'no cap set' : `currently ${formatCents(category.capCents)}`
+  const before =
+    category.capCents === null ? 'no cap' : `a cap of ${formatCents(category.capCents)}`
 
   return (
     <BudgetCapCard
       headline={`Set ${category.name} to ${formatCents(target)} a month`}
       detail={`${current} · caps are standing values and apply to every month`}
       confirmLabel="Set cap"
+      appliedMessage={`The user approved this change and it was saved. ${category.name} went from ${before} to a cap of ${formatCents(target)} a month.`}
       settled={settled}
       onSettled={addResult}
       apply={async () => {
@@ -111,6 +114,11 @@ export function ClearBudgetCapToolUI({
           : `Its cap of ${formatCents(category.capCents)} will be removed and the category left uncapped.`
       }
       confirmLabel="Remove cap"
+      appliedMessage={
+        category.capCents === null
+          ? `The user approved this change. ${category.name} had no cap, so nothing changed.`
+          : `The user approved this change and it was saved. ${category.name} went from a cap of ${formatCents(category.capCents)} to no cap.`
+      }
       settled={settled}
       onSettled={addResult}
       apply={() => deleteBudget(category.id)}

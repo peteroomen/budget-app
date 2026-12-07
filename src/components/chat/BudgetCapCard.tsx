@@ -23,6 +23,7 @@ export function BudgetCapCard({
   headline,
   detail,
   confirmLabel,
+  appliedMessage,
   apply,
   settled,
   onSettled,
@@ -30,6 +31,7 @@ export function BudgetCapCard({
   headline: string
   detail?: ReactNode
   confirmLabel: string
+  appliedMessage: string
   apply: () => Promise<{ error: string | null }>
   settled: BudgetCapToolResult | undefined
   onSettled: (result: BudgetCapToolResult) => void
@@ -50,7 +52,7 @@ export function BudgetCapCard({
         return
       }
       toast.success(headline)
-      onSettled({ status: 'applied', message: `The user approved this change and it was saved.` })
+      onSettled({ status: 'applied', message: appliedMessage })
     })
   }
 
