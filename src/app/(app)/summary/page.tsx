@@ -104,6 +104,7 @@ async function SummaryContent({ month }: { month: string }) {
       prompt,
       maxOutputTokens: 8000,
       output: Output.object({ schema: summarySchema }),
+      // Without outputFormat the SDK uses a forced tool call for unknown model IDs, which Sonnet 5.5 rejects.
       providerOptions: { anthropic: { effort: 'medium', structuredOutputMode: 'outputFormat' } },
     })
 

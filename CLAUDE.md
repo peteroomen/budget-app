@@ -31,13 +31,6 @@ Core loop: import bank statements → AI categorises transactions → set budget
 > **Update this section at the end of every session.**
 
 - **Current phase:** Phase 5 — Polish (in progress). Phases 1–4 fully complete.
-- **Models, 2026-12-08 (branch `chore/sonnet-5-5`):** All four Claude call sites use
-  `claude-sonnet-5-5` (chat moved off Opus). Thinking is on by default on 5.5, so each call sets
-  `effort` (categorise + PDF `low`, chat + summary `medium`). Sonnet 5.5 adds prose before
-  "JSON only" answers, so categorise, PDF and summary use structured outputs
-  (`output_config.format`). On the AI SDK set `structuredOutputMode: 'outputFormat'`: for model
-  IDs it does not know it falls back to a forced tool call, which Sonnet 5.5 rejects. Checked live
-  for categorise, summary and a plain chat-style call; PDF import not checked live.
 - **Weekly email digest, 2026-12-07 (branch `feature/weekly-email-digest`):** First
   notifications slice. A daily Vercel cron (`src/app/api/cron/weekly-email/route.ts`, Bearer
   `CRON_SECRET`) sends a deterministic Monday (Pacific/Auckland) summary — income, spend, net,
