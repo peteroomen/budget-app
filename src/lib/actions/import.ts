@@ -68,7 +68,32 @@ async function handlePdf(
   const response = await client.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 16000,
-    output_config: { effort: 'low' },
+    output_config: {
+      effort: 'low',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: {
+            transactions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  date: { type: 'string' },
+                  amount: { type: 'number' },
+                  description: { type: 'string' },
+                },
+                required: ['date', 'amount', 'description'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['transactions'],
+          additionalProperties: false,
+        },
+      },
+    },
     messages: [
       {
         role: 'user',
@@ -81,17 +106,12 @@ async function handlePdf(
             type: 'text',
             text: `You are a bank statement parser for New Zealand bank statements.
 
-Extract all transactions and return ONLY a valid JSON array. No markdown, no code blocks, no explanation, no whitespace or indentation — compact single-line JSON only.
-
-Each object must have exactly these keys:
+Extract all transactions. For each one give:
 - "date": ISO date string YYYY-MM-DD
 - "amount": number in NZD — negative for debits (money out), positive for credits (money in, e.g. salary, refunds)
 - "description": merchant/payee name exactly as in the statement
 
-Exclude opening balance, closing balance, and any summary rows — only real transactions.
-
-Example of the required format (compact, no whitespace):
-[{"date":"2024-01-15","amount":-42.50,"description":"COUNTDOWN"},{"date":"2024-01-16","amount":1500.00,"description":"SALARY"}]`,
+Exclude opening balance, closing balance, and any summary rows — only real transactions.`,
           },
         ],
       },
@@ -103,15 +123,9 @@ Example of the required format (compact, no whitespace):
   const first = response.content.find((block) => block.type === 'text')
   if (!first) return { error: 'Unexpected response from Claude' }
 
-  const raw = first.text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '')
-    .trim()
-
   let parsed: unknown
   try {
-    parsed = JSON.parse(raw)
+    parsed = (JSON.parse(first.text) as { transactions?: unknown }).transactions
   } catch {
     return { error: 'Could not parse transactions from this PDF — try again or use a CSV export' }
   }

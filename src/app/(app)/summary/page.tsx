@@ -1,7 +1,8 @@
 import { parseSummary } from '@/lib/finance/summary-schema'
 import { isValidMonth } from '@/lib/utils/month'
 import { Suspense } from 'react'
-import { generateText } from 'ai'
+import { generateText, Output } from 'ai'
+import { z } from 'zod'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { currentMonth } from '@/lib/utils/month'
 import { getSummaryContext, buildSummaryPrompt } from '@/lib/queries/summary'
@@ -55,6 +56,15 @@ export default async function SummaryPage({ searchParams }: SummaryPageProps) {
   )
 }
 
+const summarySchema = z.object({
+  headline: z.string(),
+  spendNote: z.string(),
+  overBudgetCategories: z.array(z.object({ category: z.string(), note: z.string() })),
+  biggestMerchantNote: z.string().nullable(),
+  vsLastMonthNote: z.string().nullable(),
+  notablePatterns: z.array(z.string()),
+})
+
 async function SummaryContent({ month }: { month: string }) {
   const ctx = await getSummaryContext(month)
 
@@ -86,22 +96,18 @@ async function SummaryContent({ month }: { month: string }) {
       model: anthropic('claude-sonnet-5-5'),
       system:
         'You are a financial analyst for a NZ household. ' +
-        'Analyse the provided spending data and return ONLY a raw JSON object — no markdown, no code fences, no explanation. ' +
+        'Analyse the provided spending data and fill in the recap fields. ' +
         'Be specific, honest, and reference exact NZD amounts. ' +
         'Keep notes concise — one to three sentences each. ' +
         'When bank data is stale, paused or incomplete, qualify all conclusions; missing transactions must never be described as savings, good budget performance or an income shortfall. This takes priority over income framing below. ' +
         'Income framing: when the month is in progress, treat pending expected income as on-track to arrive — do not flag it as a problem. When the month is closed, if expected income met plan and spending stayed within budget, report it as the expected outcome without celebration. If income fell short of plan, or spending exceeded income or budget, be realistic about what went wrong — do not soften the analysis.',
       prompt,
       maxOutputTokens: 8000,
-      providerOptions: { anthropic: { effort: 'medium' } },
+      output: Output.object({ schema: summarySchema }),
+      providerOptions: { anthropic: { effort: 'medium', structuredOutputMode: 'outputFormat' } },
     })
 
-    // Claude sometimes wraps JSON in markdown code fences — strip them before parsing.
-    const raw = text
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```\s*$/i, '')
-      .trim()
-    summary = parseSummary(raw)
+    summary = parseSummary(text)
   } catch {
     parseError = 'Could not generate summary — please try again.'
   }

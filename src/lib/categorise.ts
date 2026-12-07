@@ -41,7 +41,31 @@ export async function categoriseMerchantsWithClaude(
   const response = await client.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 8000,
-    output_config: { effort: 'low' },
+    output_config: {
+      effort: 'low',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: {
+            results: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  index: { type: 'integer' },
+                  category: { type: 'string', enum: categories.map((c) => c.name) },
+                },
+                required: ['index', 'category'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['results'],
+          additionalProperties: false,
+        },
+      },
+    },
     messages: [
       {
         role: 'user',
@@ -59,19 +83,11 @@ Category guidance:
 Rules:
 - Return exactly one category per merchant
 - If genuinely unsure, use "Other"
-- Return ONLY a compact JSON array using the merchant's index number — no markdown, no explanation
+- Identify each merchant by its index number
 
-NZ examples:
-Merchants:
-0: COUNTDOWN
-1: KFC
-2: BP 2GO
-3: SPARK NZ
-4: VIVID WAGES
-5: TRANSFER TO SAVINGS
-Output: [{"index":0,"category":"Groceries"},{"index":1,"category":"Dining & Takeaways"},{"index":2,"category":"Fuel"},{"index":3,"category":"Utilities"},{"index":4,"category":"Income"},{"index":5,"category":"Savings Transfer"}]
+NZ examples: COUNTDOWN → Groceries, KFC → Dining & Takeaways, BP 2GO → Fuel, SPARK NZ → Utilities, VIVID WAGES → Income, TRANSFER TO SAVINGS → Savings Transfer
 
-Merchants:
+Merchants to categorise:
 ${indexedList}`,
       },
     ],
@@ -81,15 +97,9 @@ ${indexedList}`,
   const first = response.content.find((block) => block.type === 'text')
   if (!first) throw new Error('Invalid categorisation response')
 
-  const raw = first.text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '')
-    .trim()
-
   let parsed: unknown
   try {
-    parsed = JSON.parse(raw)
+    parsed = (JSON.parse(first.text) as { results?: unknown }).results
   } catch {
     throw new Error('Invalid categorisation response')
   }
