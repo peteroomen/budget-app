@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { BankLink } from '@/lib/bank/status'
 import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
@@ -24,12 +25,22 @@ export interface FinancialSnapshot {
   household: Household
 }
 
-/** One database snapshot; JSON aggregation is not capped by PostgREST's row limit. */
+/**
+ * One database snapshot for whichever client is given; RLS decides the household. The JSON
+ * aggregation is not capped by PostgREST's row limit.
+ */
+export async function snapshotWith(
+  client: SupabaseClient,
+  from: string,
+  to: string
+): Promise<FinancialSnapshot> {
+  const { data, error } = await client.rpc('financial_snapshot', { p_from: from, p_to: to })
+  if (error || !data) throw new Error('Financial data is unavailable. Please retry.')
+  return data as FinancialSnapshot
+}
+
+/** The signed-in browser session's snapshot, cached per render request. */
 export const getFinancialSnapshot = cache(
-  async (from: string, to: string): Promise<FinancialSnapshot> => {
-    const supabase = await createClient()
-    const { data, error } = await supabase.rpc('financial_snapshot', { p_from: from, p_to: to })
-    if (error || !data) throw new Error('Financial data is unavailable. Please retry.')
-    return data as FinancialSnapshot
-  }
+  async (from: string, to: string): Promise<FinancialSnapshot> =>
+    snapshotWith(await createClient(), from, to)
 )
