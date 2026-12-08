@@ -41,6 +41,7 @@ mock('./src/lib/bank/sync.ts', {
     },
   }),
   safeBankError: () => 'unavailable',
+  logBankError: () => {},
   runBankSync: async () => ({ results: [] }),
 })
 const actual = require('../src/lib/bank/akahu.ts')

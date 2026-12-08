@@ -17,6 +17,9 @@ export function bankService(config: NonNullable<ReturnType<typeof bankConfig>>) 
     auth: { persistSession: false, autoRefreshToken: false },
   })
 }
+export function logBankError(context: string, error: unknown) {
+  console.error(`[bank] ${context}:`, error instanceof Error ? error.message : error)
+}
 export function safeBankError(error: unknown): string {
   if (error instanceof BankError) return error.code
   return 'unavailable'
@@ -100,6 +103,7 @@ export async function syncLink(
     }
     return { status: busy ? ('continuing' as const) : ('complete' as const) }
   } catch (error) {
+    logBankError(`sync ${link.id}`, error)
     const code = safeBankError(error)
     const { error: statusError } = await db
       .from('bank_links')

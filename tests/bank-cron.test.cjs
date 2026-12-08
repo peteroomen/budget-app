@@ -9,6 +9,7 @@ require.cache[p] = {
   filename: p,
   loaded: true,
   exports: {
+    logBankError: () => {},
     runBankSync: async () => {
       calls++
       if (mode === 'throw') throw new Error('private provider payload')
