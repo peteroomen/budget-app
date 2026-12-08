@@ -260,7 +260,12 @@ test('bank imports reconcile atomically and preserve household boundaries and us
       ).id
       const getLink = async () =>
         (await value('select to_jsonb(l) data from bank_links l where id=$1', [id])).data
-      const rpcNames = new Set(['claim_bank_sync', 'stage_bank_page', 'finish_bank_sync'])
+      const rpcNames = new Set([
+        'claim_bank_sync',
+        'stage_bank_page',
+        'finish_bank_sync',
+        'record_bank_balance',
+      ])
       const adapter = {
         async rpc(name, params) {
           assert.ok(rpcNames.has(name))
@@ -331,10 +336,10 @@ test('bank imports reconcile atomically and preserve household boundaries and us
               name: 'Worker',
               type: 'CHECKING',
               connection: { name: 'ANZ' },
-              balance: { currency: 'NZD' },
+              balance: { currency: 'NZD', current: 1234.56, available: 1200 },
               attributes: ['TRANSACTIONS'],
               status: 'ACTIVE',
-              refreshed: { transactions: stamp },
+              refreshed: { transactions: stamp, balance: stamp },
             },
           })
         const cursor = url.searchParams.get('cursor')
@@ -372,6 +377,14 @@ test('bank imports reconcile atomically and preserve household boundaries and us
       let result = await syncLink(adapter, api, await getLink())
       assert.equal(result.status, 'error')
       assert.equal(await scopedCount(), 0)
+      // The balance is recorded even when the transaction pages then fail.
+      const balance = await value(
+        'select balance_cents, available_cents, source from account_balances where account_id=$1',
+        [a]
+      )
+      assert.equal(Number(balance.balance_cents), 123456)
+      assert.equal(Number(balance.available_cents), 120000)
+      assert.equal(balance.source, 'akahu')
       let active = await value(
         "select * from bank_sync_runs where link_id=$1 and state='fetching'",
         [id]

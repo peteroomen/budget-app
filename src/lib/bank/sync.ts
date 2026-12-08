@@ -1,5 +1,5 @@
 import { createClient as supabaseClient, type SupabaseClient } from '@supabase/supabase-js'
-import { Akahu, BankError } from './akahu'
+import { Akahu, BankError, type BankAccount } from './akahu'
 import { bankConfig } from './config'
 import type { BankLink } from './status'
 
@@ -36,6 +36,17 @@ async function rpc<T>(
     )
   return data as T
 }
+/** Balance capture is best effort: a failure is logged and never changes the sync result. */
+async function recordBalance(db: SupabaseClient, link: BankLink, account: BankAccount) {
+  if (!account.balance) return
+  const { error } = await db.rpc('record_bank_balance', {
+    p_link: link.id,
+    p_as_of: account.balance.asOf,
+    p_balance: account.balance.currentCents,
+    p_available: account.balance.availableCents,
+  })
+  if (error) logBankError(`balance ${link.id}`, error.message)
+}
 /** Injected provider and DB permit synthetic end-to-end tests with no bank or paid AI calls. */
 export async function syncLink(
   db: SupabaseClient,
@@ -45,6 +56,7 @@ export async function syncLink(
 ) {
   let run: SyncRun | null = null
   let busy = false
+  let balanceRecorded = false
   try {
     if (Date.now() > deadline - 18000) return { status: 'continuing' as const }
     const identity = await provider.identity()
@@ -53,6 +65,10 @@ export async function syncLink(
     for (const kind of ['recent', 'history']) {
       if (Date.now() > deadline - 10000) return { status: 'continuing' as const }
       const account = await provider.account(link.provider_account_id)
+      if (!balanceRecorded) {
+        balanceRecorded = true
+        await recordBalance(db, link, account)
+      }
       const claim = await rpc<SyncRun | { busy: true } | null>(db, 'claim_bank_sync', {
         p_link: link.id,
         p_kind: kind,
