@@ -1,0 +1,366 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { readFileSync, readdirSync, statSync } = require('node:fs')
+const path = require('node:path')
+const { TOOLS } = require('../src/lib/mcp/tools/index.ts')
+const { runTool, createMcpServer } = require('../src/lib/mcp/server.ts')
+const { dashboardFromSnapshot } = require('../src/lib/finance/dashboard-calc.ts')
+const { budgetsWithActuals } = require('../src/lib/finance/budget-calc.ts')
+
+const TODAY = '2026-12-08'
+const cat = (id, name, type) => ({ id, name, type, color: null, household_id: 'h' })
+const groceries = cat('c-groc', 'Groceries', 'expense')
+const subs = cat('c-subs', 'Subscriptions', 'expense')
+const dining = cat('c-dine', 'Dining & Takeaways', 'expense')
+const income = cat('c-inc', 'Income', 'income')
+const saving = cat('c-save', 'Savings Transfer', 'transfer')
+const categories = [groceries, subs, dining, income, saving]
+let n = 0
+const tx = (date, amount, category, merchant, extra = {}) => ({
+  id: `t${++n}`,
+  account_id: 'acc-s',
+  date,
+  amount_cents: amount,
+  merchant_name: merchant,
+  description: `${merchant} RAW`,
+  notes: null,
+  category_id: category?.id ?? null,
+  category: category ? { name: category.name, color: null, type: category.type } : null,
+  is_recurring: false,
+  source: 'csv',
+  ...extra,
+})
+const d = (m, day) => `${m}-${String(day).padStart(2, '0')}`
+const transactions = []
+for (const m of ['2026-06', '2026-08', '2026-10', '2026-11']) {
+  for (let day = 1; day <= 16; day++)
+    transactions.push(tx(d(m, day), -6000, groceries, 'COUNTDOWN'))
+  transactions.push(tx(d(m, 15), 500000, income, 'EMPLOYER'))
+  transactions.push(tx(d(m, 16), -100000, saving, 'TFR TO SAVINGS'))
+  transactions.push(tx(d(m, 5), -2299, subs, 'NETFLIX', { is_recurring: true }))
+}
+transactions.push(
+  tx('2026-07-01', -6000, groceries, 'COUNTDOWN'),
+  tx('2026-07-02', -6000, groceries, 'COUNTDOWN')
+)
+transactions.push(
+  tx('2026-11-20', -45000, groceries, 'COSTCO', { notes: 'Christmas shop' }),
+  tx('2026-11-21', 2000, groceries, 'COUNTDOWN'),
+  tx('2026-11-22', 1000, null, 'MYSTERY CREDIT'),
+  tx('2026-11-23', -700, null, 'MYSTERY DEBIT')
+)
+for (let day = 1; day <= 3; day++)
+  transactions.push(tx(d('2026-12', day), -6000, groceries, 'COUNTDOWN'))
+const accounts = [
+  { id: 'acc-s', name: 'Shared Spending', type: 'spending', institution: 'ANZ', currency: 'NZD' },
+  { id: 'acc-v', name: 'Savings', type: 'saving', institution: 'ANZ', currency: 'NZD' },
+]
+const budgets = [{ id: 'b1', household_id: 'h', category_id: 'c-groc', amount_cents: 120000 }]
+const household = { id: 'h', name: 'Home', expected_monthly_income_cents: 500000 }
+const data = {
+  calls: [],
+  async snapshot(from, to) {
+    this.calls.push(['snapshot', from, to])
+    return {
+      household,
+      categories,
+      budgets,
+      bankLinks: [],
+      transactions: transactions.filter((t) => t.date >= from && t.date <= to),
+    }
+  },
+  async accounts() {
+    return accounts
+  },
+  async imports() {
+    return [
+      {
+        account_id: 'acc-s',
+        imported_at: '2026-12-04T00:00:00Z',
+        file_type: 'csv',
+        imported_count: 20,
+      },
+    ]
+  },
+  async balances() {
+    return [
+      {
+        id: 'p1',
+        account_id: 'acc-s',
+        as_of: '2026-10-31T10:59:59Z',
+        as_of_date: '2026-10-31',
+        balance_cents: 1000000,
+        available_cents: null,
+        source: 'manual',
+        note: null,
+      },
+      {
+        id: 'p2',
+        account_id: 'acc-s',
+        as_of: '2026-11-30T10:59:59Z',
+        as_of_date: '2026-11-30',
+        balance_cents: 1000000,
+        available_cents: null,
+        source: 'manual',
+        note: null,
+      },
+    ]
+  },
+  async archivedCaps(month) {
+    return new Map(month === '2026-07' ? [['c-groc', 100000]] : [])
+  },
+}
+const logs = []
+const log = async (...args) => {
+  logs.push(args)
+}
+const tool = (name) => TOOLS.find((t) => t.name === name)
+const call = async (name, args = {}) => {
+  const res = await runTool(tool(name), args, data, TODAY, log)
+  return { ...JSON.parse(res.content[0].text), isError: res.isError === true }
+}
+
+test('ten read-only tools whose names match the audit-log allowlist', () => {
+  const migration = readFileSync('supabase/migrations/20261208000001_mcp_read_only.sql', 'utf8')
+  assert.equal(TOOLS.length, 10)
+  for (const t of TOOLS) assert.ok(migration.includes(`'${t.name}'`), t.name)
+})
+
+test('groceries last month: over cap, Costco flagged as a one-off, baseline skips the missing month', async () => {
+  const r = await call('get_category_detail', { category: 'groceries', month: '2026-11' })
+  assert.equal(r.actual_cents, 16 * 6000 + 45000 - 2000)
+  assert.equal(r.cap.cap_cents, 120000)
+  assert.equal(r.cap.over, true)
+  assert.deepEqual(
+    r.one_offs.items.map((i) => [i.merchant, i.note]),
+    [['COSTCO', 'Christmas shop']]
+  )
+  assert.equal(r.excluding_one_offs_cents, r.actual_cents - 45000)
+  assert.deepEqual(r.baseline.months_used, ['2026-06', '2026-07', '2026-08', '2026-10'])
+  assert.equal(r.merchants[0].merchant, 'COUNTDOWN')
+  assert.deepEqual(r.baseline.skipped_months, ['2026-05', '2026-09'])
+  assert.equal(r.coverage.complete, true)
+})
+
+test('archived monthly caps before September; a missing archived cap is labelled, not guessed', async () => {
+  const july = await call('get_budget_vs_actual', { month: '2026-07' })
+  const g = july.categories.find((c) => c.category === 'Groceries')
+  assert.equal(g.cap_source, 'archived_monthly')
+  assert.equal(g.archived_cap_cents, 100000)
+  assert.equal(g.remaining_cents, 100000 - 12000)
+  const aug = (await call('get_budget_vs_actual', { month: '2026-08' })).categories.find(
+    (c) => c.category === 'Groceries'
+  )
+  assert.equal(aug.archived_cap_cents, null)
+  assert.match(aug.cap_note, /not recorded/)
+  const nov = await call('get_budget_vs_actual', { month: '2026-11' })
+  assert.equal(nov.categories.find((c) => c.category === 'Groceries').cap_source, 'standing')
+  assert.equal(nov.totals.uncategorised_spend_cents, 700)
+  const dec = await call('get_budget_vs_actual', { month: '2026-12' })
+  assert.equal(dec.status, 'in_progress')
+  assert.ok('pace_cents' in dec.categories.find((c) => c.category === 'Groceries'))
+})
+
+test('figures match the app’s own calculators', async () => {
+  const snap = await data.snapshot('2026-11-01', '2026-11-30')
+  const overview = await call('get_financial_overview', {
+    from_month: '2026-06',
+    to_month: '2026-11',
+  })
+  const nov = overview.months.find((m) => m.month === '2026-11')
+  const dash = dashboardFromSnapshot(snap, '2026-11').summary
+  assert.equal(nov.spend_cents, dash.spend_cents)
+  assert.equal(nov.income_cents, dash.income_cents)
+  assert.equal(nov.provisional_income_cents, 1000)
+  assert.equal(overview.months.find((m) => m.month === '2026-09').transaction_count, 0)
+  const budget = await call('get_budget_vs_actual', { month: '2026-11' })
+  for (const b of budgetsWithActuals(snap))
+    assert.equal(
+      budget.categories.find((c) => c.category_id === b.category.id).actual_cents,
+      b.actual_cents
+    )
+  const cats = await call('get_spending_by_category', { month: '2026-11' })
+  assert.equal(cats.total_spend_cents, dash.spend_cents)
+  assert.ok(!cats.categories.some((c) => c.category === 'Savings Transfer'))
+  assert.equal(cats.categories.find((c) => c.category === 'Groceries').refund_cents, 2000)
+})
+
+test('coverage names missing and partial months and unexplained balance changes', async () => {
+  const r = await call('get_data_coverage', { from: '2026-06-01', to: TODAY })
+  const spending = r.accounts.find((a) => a.name === 'Shared Spending')
+  assert.ok(spending.possibly_partial_months.some((p) => p.month === '2026-07'))
+  assert.equal(r.coverage.complete, false)
+  assert.ok(r.coverage.warnings.some((w) => w.includes('No transactions at all for 2026-09')))
+  assert.ok(r.coverage.warnings.some((w) => w.includes('looks partial')))
+  assert.equal(spending.reconciliation[0].status, 'gap') // balance flat while transactions net +
+  assert.ok(r.coverage.notes.some((n) => n.includes('Savings: no transactions')))
+  assert.equal(spending.last_import_at, '2026-12-04T00:00:00Z')
+})
+
+test('search: transfers labelled or excluded, paging, typed errors and no free text in logs', async () => {
+  logs.length = 0
+  const all = await call('search_transactions', { query: 'tfr', month: '2026-11' })
+  assert.equal(all.transactions[0].category_type, 'transfer')
+  const none = await call('search_transactions', {
+    query: 'tfr',
+    month: '2026-11',
+    include_transfers: false,
+  })
+  assert.equal(none.total_matched, 0)
+  const page = await call('search_transactions', {
+    category: 'Groceries',
+    month: '2026-11',
+    limit: 5,
+  })
+  assert.equal(page.transactions.length, 5)
+  assert.equal(page.next_cursor, '5')
+  const ambiguous = await call('search_transactions', { category: 's', month: '2026-11' })
+  assert.equal(ambiguous.isError, true)
+  assert.equal(ambiguous.error.code, 'invalid_input')
+  assert.ok(Array.isArray(ambiguous.error.candidates))
+  const bad = await call('get_budget_vs_actual', { month: 'November' })
+  assert.equal(bad.error.code, 'invalid_input')
+  const tooLong = await call('search_transactions', { from: '2020-01-01', to: TODAY })
+  assert.equal(tooLong.error.code, 'invalid_range')
+  assert.ok(!JSON.stringify(logs).toLowerCase().includes('tfr'))
+  assert.deepEqual(logs.at(-2).slice(2, 3), ['invalid_input'])
+})
+
+test('recurring payments flag one that has not arrived this month; accounts show balances', async () => {
+  const r = await call('get_recurring_payments', { months: 2 })
+  const netflix = r.payments.find((p) => p.merchant === 'NETFLIX')
+  assert.equal(netflix.expected_this_month, true)
+  assert.equal(netflix.missing_this_month, true)
+  assert.equal(r.average_monthly_total_cents, 2299)
+  const a = await call('get_account_activity', { month: '2026-11' })
+  const s = a.accounts.find((x) => x.name === 'Shared Spending')
+  assert.equal(s.balance.balance_cents, 1000000)
+  assert.equal(s.months[0].transfers_out_cents, 100000)
+  assert.equal(s.months[0].money_in_cents, 500000 + 2000 + 1000)
+  const cats = await call('list_categories')
+  assert.equal(cats.categories.find((c) => c.name === 'Groceries').cap_cents, 120000)
+})
+
+test('unexpected failures return a generic error and are still logged', async () => {
+  logs.length = 0
+  const broken = {
+    ...data,
+    snapshot: async () => {
+      throw new Error('db down: secret detail')
+    },
+  }
+  const res = await runTool(tool('list_categories'), {}, broken, TODAY, log)
+  assert.equal(res.isError, true)
+  assert.ok(!res.content[0].text.includes('secret detail'))
+  assert.equal(logs[0][2], 'unavailable')
+})
+
+test('MCP protocol: initialize, list read-only tools, call a tool (stateless JSON)', async () => {
+  const {
+    WebStandardStreamableHTTPServerTransport,
+  } = require('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js')
+  const rpc = async (body) => {
+    const server = createMcpServer(data, TODAY, log)
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
+    await server.connect(transport)
+    try {
+      const res = await transport.handleRequest(
+        new Request('https://tide.example/api/mcp/mcp', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-06-18',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }),
+        })
+      )
+      return res.json()
+    } finally {
+      await server.close()
+    }
+  }
+  const init = await rpc({
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    },
+  })
+  assert.match(init.result.instructions, /read-only/)
+  const list = await rpc({ method: 'tools/list' })
+  assert.equal(list.result.tools.length, 10)
+  for (const t of list.result.tools) {
+    assert.equal(t.annotations.readOnlyHint, true)
+    assert.equal(t.annotations.destructiveHint, false)
+  }
+  const detail = list.result.tools.find((t) => t.name === 'get_category_detail')
+  assert.deepEqual(detail.inputSchema.required, ['category'])
+  const called = await rpc({
+    method: 'tools/call',
+    params: { name: 'list_categories', arguments: {} },
+  })
+  assert.ok(JSON.parse(called.result.content[0].text).categories.length === 5)
+  const invalid = await rpc({
+    method: 'tools/call',
+    params: { name: 'get_budget_vs_actual', arguments: { month: 7 } },
+  })
+  assert.ok(invalid.error || invalid.result.isError)
+})
+
+test('route: 404 when disabled, 401 with resource metadata without a token, 405 for GET', async () => {
+  const before = { ...process.env }
+  try {
+    delete process.env.MCP_ALLOWED_USER_IDS
+    const route = require('../src/app/api/mcp/mcp/route.ts')
+    const req = () =>
+      new Request('https://tide.example/api/mcp/mcp', { method: 'POST', body: '{}' })
+    assert.equal((await route.POST(req())).status, 404)
+    Object.assign(process.env, {
+      NEXT_PUBLIC_SUPABASE_URL: 'https://ref.supabase.co',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon',
+      MCP_ALLOWED_CLIENT_IDS: 'c',
+      MCP_ALLOWED_USER_IDS: 'u',
+    })
+    const res = await route.POST(req())
+    assert.equal(res.status, 401)
+    assert.equal(
+      res.headers.get('www-authenticate'),
+      'Bearer resource_metadata="https://tide.example/.well-known/oauth-protected-resource"'
+    )
+    assert.equal(route.GET().status, 405)
+  } finally {
+    process.env = before
+  }
+})
+
+test('static guard: connector code never writes or uses the service role', () => {
+  const files = []
+  const walk = (dir) => {
+    for (const f of readdirSync(dir)) {
+      const p = path.join(dir, f)
+      if (statSync(p).isDirectory()) walk(p)
+      else if (/\.tsx?$/.test(f)) files.push(p)
+    }
+  }
+  walk('src/lib/mcp')
+  walk('src/app/api/mcp')
+  const allowedRpc = new Set(['financial_snapshot', 'archived_budget_caps', 'log_mcp_call'])
+  for (const file of files) {
+    const src = readFileSync(file, 'utf8')
+    for (const bad of [
+      /\.insert\(/,
+      /\.update\(/,
+      /\.upsert\(/,
+      /\.delete\(/,
+      /SERVICE_ROLE/,
+      /@\/lib\/actions\//,
+      /lib\/bank\/sync/,
+    ])
+      assert.ok(!bad.test(src), `${file} matches ${bad}`)
+    for (const [, name] of src.matchAll(/rpc\('([a-z_]+)'/g))
+      assert.ok(allowedRpc.has(name), `${file} calls ${name}`)
+  }
+  assert.ok(files.length >= 10)
+})
