@@ -148,7 +148,7 @@ authentication, so no third-party identity provider is needed.
    slice C, and check that sign-in, the cron routes and the weekly email still work afterwards.
 3. **Register the Claude OAuth client** (Authentication → OAuth Server → Clients): name
    `Claude`, redirect URI `https://claude.ai/api/mcp/auth_callback`, confidential client
-   (`client_secret_basic`). Record the client ID and secret in the operator's password manager
+   (`client_secret_post`, which is how Claude sends the secret). Record the client ID and secret in the operator's password manager
    only. Put the client ID in Vercel as `MCP_ALLOWED_CLIENT_IDS`.
 4. Discovery: `https://ynsywxqgtsubzhibdjdz.supabase.co/.well-known/oauth-authorization-server/auth/v1`.
    Check that `scopes_supported` includes `offline_access`.
