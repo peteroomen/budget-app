@@ -111,6 +111,22 @@ export function parseAccount(value: unknown): BankAccount | null {
     balance: parseBalance(a),
   }
 }
+/**
+ * Akahu descriptions carry tails that statements don't, so strip them before normalising so
+ * that feed rows share merchant keys (and merchant memory) with PDF statement imports:
+ * "Kmart Card number: 4835 **** **** 4715" → "KMART";
+ * "To: 06-0465-0498363-00 Debit Transfer 133656" → "TO: 06-0465-0498363-00".
+ */
+export function akahuMerchant(description: string): string {
+  const cleaned = description
+    .replace(/\s+card number:.*$/i, '')
+    .replace(
+      /^((?:to|from):\s*\d{2}-\d{4}-\d{7}-\d{2,3})\s+(?:debit|credit)\s+transfer(?:\s+\d+)?$/i,
+      '$1'
+    )
+    .trim()
+  return normaliseMerchant(cleaned || description)
+}
 export function parseBankRow(value: unknown, accountId: string): BankRow {
   const t = object(value)
   if (
@@ -132,7 +148,7 @@ export function parseBankRow(value: unknown, accountId: string): BankRow {
     updatedAt: timestamp(t.updated_at),
     amountCents: amount,
     description: t.description as string,
-    merchant: normaliseMerchant(t.description as string),
+    merchant: akahuMerchant(t.description as string),
   }
 }
 /** NZ calendar boundaries across DST; provider start is exclusive, end inclusive. */
