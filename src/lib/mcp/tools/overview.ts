@@ -3,7 +3,7 @@ import { expenseCents } from '@/lib/finance/amounts'
 import { dashboardFromSnapshot } from '@/lib/finance/dashboard-calc'
 import { isValidMonth, monthStatus } from '@/lib/utils/month'
 import { ToolError, money, monthsIn, resolvePeriod } from '../common'
-import { coverageFor } from '../coverage'
+import { accountMonths, coverageFor, unreliableMonths } from '../coverage'
 import { defineTool } from './types'
 
 export const getFinancialOverview = defineTool({
@@ -27,6 +27,7 @@ export const getFinancialOverview = defineTool({
       data.snapshot(range.from, range.to),
       data.accounts(),
     ])
+    const unreliable = unreliableMonths(accountMonths(accounts, snapshot, range, today))
     const rows = months.map((month) => {
       const txs = snapshot.transactions.filter((t) => t.date.startsWith(month))
       const d = dashboardFromSnapshot({ ...snapshot, transactions: txs }, month)
@@ -44,11 +45,14 @@ export const getFinancialOverview = defineTool({
         savings_rate:
           s.income_cents > 0 ? Math.round((s.net_cents / s.income_cents) * 1000) / 1000 : null,
         uncategorised_count: txs.filter((t) => !t.category_id).length,
+        possibly_incomplete: unreliable.has(month),
         spend: money(s.spend_cents),
         net: money(s.net_cents),
       }
     })
-    const complete = rows.filter((r) => r.status === 'closed' && r.transaction_count > 0)
+    const complete = rows.filter(
+      (r) => r.status === 'closed' && r.transaction_count > 0 && !r.possibly_incomplete
+    )
     const sum = (k: 'income_cents' | 'spend_cents' | 'net_cents') =>
       complete.reduce((s, r) => s + r[k], 0)
     const categories = new Map<string, number>()
@@ -63,7 +67,7 @@ export const getFinancialOverview = defineTool({
     return {
       result: {
         months: rows,
-        closed_months_with_data: {
+        complete_closed_months: {
           count: complete.length,
           income_cents: sum('income_cents'),
           spend_cents: sum('spend_cents'),
@@ -79,7 +83,7 @@ export const getFinancialOverview = defineTool({
           .sort((a, b) => b[1] - a[1])
           .slice(0, 5)
           .map(([category, spend_cents]) => ({ category, spend_cents, spend: money(spend_cents) })),
-        coverage: coverageFor(accounts, snapshot, range, today),
+        coverage: await coverageFor(data, accounts, snapshot, range, today),
       },
       rows: rows.length,
       logParams: { from_month, to_month },
@@ -157,7 +161,7 @@ export const getSpendingByCategory = defineTool({
         total_spend_cents: total,
         total_spend: money(total),
         categories,
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: categories.length,
       logParams: { from: period.from, to: period.to, group_by: args.group_by ?? 'total' },

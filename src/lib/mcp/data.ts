@@ -19,6 +19,8 @@ export interface McpData {
   imports(): Promise<ImportRecord[]>
   balances(): Promise<BalancePoint[]>
   archivedCaps(month: string): Promise<Map<string, number>>
+  /** Date of the household's earliest non-removed transaction, or null. */
+  dataStart(): Promise<string | null>
 }
 
 function unavailable(): never {
@@ -27,7 +29,21 @@ function unavailable(): never {
 
 /** Read-only access as the token's user. RLS scopes every query to the active household. */
 export function supabaseData(db: SupabaseClient): McpData {
+  let firstDate: Promise<string | null> | null = null
   return {
+    dataStart() {
+      firstDate ??= (async () => {
+        const { data, error } = await db
+          .from('transactions')
+          .select('date')
+          .is('bank_removed_at', null)
+          .order('date', { ascending: true })
+          .limit(1)
+        if (error || !data) unavailable()
+        return (data[0] as { date: string } | undefined)?.date ?? null
+      })()
+      return firstDate
+    },
     async snapshot(from, to) {
       try {
         return await snapshotWith(db, from, to)

@@ -68,7 +68,7 @@ export const getDataCoverage = defineTool({
           snapshot.transactions.filter((t) => t.date.startsWith(m) && !t.category_id).length,
         ])
       ),
-      coverage: coverageFor(accounts, snapshot, period, today, balances),
+      coverage: await coverageFor(data, accounts, snapshot, period, today, balances),
     }
     return {
       result,

@@ -33,7 +33,7 @@ const tx = (date, amount, category, merchant, extra = {}) => ({
 const d = (m, day) => `${m}-${String(day).padStart(2, '0')}`
 const transactions = []
 for (const m of ['2026-06', '2026-08', '2026-10', '2026-11']) {
-  for (let day = 1; day <= 16; day++)
+  for (let day = 1; day <= 29; day += 2)
     transactions.push(tx(d(m, day), -6000, groceries, 'COUNTDOWN'))
   transactions.push(tx(d(m, 15), 500000, income, 'EMPLOYER'))
   transactions.push(tx(d(m, 16), -100000, saving, 'TFR TO SAVINGS'))
@@ -106,6 +106,9 @@ const data = {
       },
     ]
   },
+  async dataStart() {
+    return transactions.map((t) => t.date).sort()[0]
+  },
   async archivedCaps(month) {
     return new Map(month === '2026-07' ? [['c-groc', 100000]] : [])
   },
@@ -128,7 +131,7 @@ test('ten read-only tools whose names match the audit-log allowlist', () => {
 
 test('groceries last month: over cap, Costco flagged as a one-off, baseline skips the missing month', async () => {
   const r = await call('get_category_detail', { category: 'groceries', month: '2026-11' })
-  assert.equal(r.actual_cents, 16 * 6000 + 45000 - 2000)
+  assert.equal(r.actual_cents, 15 * 6000 + 45000 - 2000)
   assert.equal(r.cap.cap_cents, 120000)
   assert.equal(r.cap.over, true)
   assert.deepEqual(
@@ -136,9 +139,11 @@ test('groceries last month: over cap, Costco flagged as a one-off, baseline skip
     [['COSTCO', 'Christmas shop']]
   )
   assert.equal(r.excluding_one_offs_cents, r.actual_cents - 45000)
-  assert.deepEqual(r.baseline.months_used, ['2026-06', '2026-07', '2026-08', '2026-10'])
+  // July is partial (statement stops on the 2nd) and September is missing: neither is a baseline.
+  assert.deepEqual(r.baseline.months_used, ['2026-06', '2026-08', '2026-10'])
   assert.equal(r.merchants[0].merchant, 'COUNTDOWN')
-  assert.deepEqual(r.baseline.skipped_months, ['2026-05', '2026-09'])
+  assert.deepEqual(r.baseline.skipped_months, ['2026-05', '2026-07', '2026-09'])
+  assert.equal(r.baseline.average_cents, 90000)
   assert.equal(r.coverage.complete, true)
 })
 
@@ -191,10 +196,53 @@ test('coverage names missing and partial months and unexplained balance changes'
   assert.ok(spending.possibly_partial_months.some((p) => p.month === '2026-07'))
   assert.equal(r.coverage.complete, false)
   assert.ok(r.coverage.warnings.some((w) => w.includes('No transactions at all for 2026-09')))
-  assert.ok(r.coverage.warnings.some((w) => w.includes('looks partial')))
+  assert.ok(
+    r.coverage.warnings.some((w) =>
+      w.includes('2026-07 looks partial (29 days with no transactions)')
+    )
+  )
+  assert.ok(
+    !r.coverage.warnings.some((w) => /2026-0[68] looks partial|2026-1[01] looks partial/.test(w))
+  )
   assert.equal(spending.reconciliation[0].status, 'gap') // balance flat while transactions net +
   assert.ok(r.coverage.notes.some((n) => n.includes('Savings: no transactions')))
   assert.equal(spending.last_import_at, '2026-12-04T00:00:00Z')
+})
+
+test('months before the first import are a note, not missing statements; overview skips partial months', async () => {
+  const r = await call('get_data_coverage', { from: '2026-01-01', to: TODAY })
+  assert.ok(!r.coverage.warnings.some((w) => /2026-0[1-5]/.test(w)))
+  assert.ok(r.coverage.notes.some((n) => n.includes('Imported data starts on 2026-06-01')))
+  assert.ok(r.coverage.warnings.some((w) => w.includes('No transactions at all for 2026-09')))
+  const o = await call('get_financial_overview', { from_month: '2026-06', to_month: '2026-11' })
+  assert.equal(o.months.find((m) => m.month === '2026-07').possibly_incomplete, true)
+  assert.equal(o.complete_closed_months.count, 4) // Jun, Aug, Oct, Nov (Jul partial, Sep empty)
+})
+
+test('a statement ending mid-month is partial even with many transactions (Oct 2026 case)', () => {
+  const { accountMonths } = require('../src/lib/mcp/coverage.ts')
+  const rows = []
+  for (const m of ['2026-09', '2026-11'])
+    for (let day = 1; day <= 30; day++)
+      rows.push(
+        tx(d(m, day), -100, groceries, 'X'),
+        tx(d(m, day), -100, groceries, 'Y'),
+        tx(d(m, day), -100, groceries, 'Z'),
+        tx(d(m, day), -100, groceries, 'W'),
+        tx(d(m, day), -100, groceries, 'V')
+      )
+  for (let day = 1; day <= 14; day++)
+    for (const k of ['A', 'B', 'C', 'D', 'E']) rows.push(tx(d('2026-10', day), -100, groceries, k))
+  const [a] = accountMonths(
+    [accounts[0]],
+    { transactions: rows },
+    { from: '2026-09-01', to: '2026-12-08' },
+    '2026-12-08'
+  )
+  assert.deepEqual(
+    a.partialMonths.map((p) => [p.month, p.longest_gap_days]),
+    [['2026-10', 17]]
+  )
 })
 
 test('search: transfers labelled or excluded, paging, typed errors and no free text in logs', async () => {
