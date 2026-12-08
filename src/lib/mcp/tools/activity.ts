@@ -93,7 +93,7 @@ export const searchTransactions = defineTool({
           note: t.notes,
         })),
         next_cursor: offset + limit < matched.length ? String(offset + limit) : null,
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: page.length,
       logParams: {
@@ -176,7 +176,7 @@ export const getAccountActivity = defineTool({
       result: {
         period,
         accounts: result,
-        coverage: coverageFor(accounts, snapshot, period, today, balances),
+        coverage: await coverageFor(data, accounts, snapshot, period, today, balances),
       },
       rows: result.length,
       logParams: { from: period.from, to: period.to },
@@ -245,7 +245,7 @@ export const getRecurringPayments = defineTool({
         average_monthly_total_cents: monthly,
         average_monthly_total: money(monthly),
         note: 'Only payments flagged recurring in Tide are included; detection runs from the transactions page.',
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: payments.length,
       logParams: { months: n },

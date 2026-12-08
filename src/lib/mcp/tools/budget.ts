@@ -120,7 +120,7 @@ export const getBudgetVsActual = defineTool({
           'Caps are standing values that apply to every month since 2026-09.',
           'Uncategorised spending has no cap and is listed separately.',
         ],
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: rows.length,
       logParams: { month },

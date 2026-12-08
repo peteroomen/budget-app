@@ -11,7 +11,7 @@ import {
   monthsIn,
   resolvePeriod,
 } from '../common'
-import { coverageFor } from '../coverage'
+import { accountMonths, coverageFor, unreliableMonths } from '../coverage'
 import { capsForMonth } from './budget'
 import { defineTool } from './types'
 
@@ -109,7 +109,10 @@ export const getCategoryDetail = defineTool({
     const windowMonths = compare
       ? monthsIn({ from: baseStart, to: period.from }).filter((m) => m < period.from.slice(0, 7))
       : []
-    const baselineMonths = windowMonths.filter((m) => hasData(snapshot, m))
+    const unreliable = unreliableMonths(
+      accountMonths(accounts, snapshot, { from: baseStart, to: period.to }, today)
+    )
+    const baselineMonths = windowMonths.filter((m) => hasData(snapshot, m) && !unreliable.has(m))
     const baselineTx = inCat.filter((t) => baselineMonths.includes(t.date.slice(0, 7)))
     const monthly = baselineMonths.map((m) =>
       baselineTx.filter((t) => t.date.startsWith(m)).reduce((s, t) => s + amount(t), 0)
@@ -179,9 +182,9 @@ export const getCategoryDetail = defineTool({
           monthly_cents: monthly,
           average_cents: avg,
           median_cents: median(monthly),
-          note: 'Months with no household transactions are left out of the baseline.',
+          note: 'Months with no transactions, or that look partial (missing statements), are left out of the baseline.',
         },
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: target.length,
       logParams: {
@@ -255,7 +258,7 @@ export const getMerchantHistory = defineTool({
           }
         }),
         categories: Object.fromEntries(categories),
-        coverage: coverageFor(accounts, snapshot, period, today),
+        coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: matched.length,
       logParams: { from: period.from, to: period.to },
