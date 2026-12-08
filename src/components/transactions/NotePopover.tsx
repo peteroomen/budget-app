@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { setTransactionNote } from '@/lib/actions/transactions'
 import { cn } from '@/lib/utils'
+import { clearNoteOverride, setNoteOverride, useTransactionNote } from './note-store'
 
 interface Props {
   transactionId: string
@@ -20,10 +21,11 @@ interface Props {
 export function NotePopover({
   transactionId,
   merchantLabel,
-  initialNote,
+  initialNote: serverNote,
   variant = 'desktop',
   triggerClassName,
 }: Props) {
+  const initialNote = useTransactionNote(transactionId, serverNote)
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState(initialNote ?? '')
   const [isPending, startTransition] = useTransition()
@@ -34,14 +36,22 @@ export function NotePopover({
   }, [open, initialNote])
 
   function handleSave() {
+    const trimmed = value.trim().slice(0, 500)
+    const isClearing = trimmed.length === 0
+    // Show the note on the row straight away; the server re-render catches up after.
+    setNoteOverride(transactionId, isClearing ? null : trimmed)
+    setOpen(false)
     startTransition(async () => {
-      const result = await setTransactionNote(transactionId, value)
+      // A network failure throws rather than returning { error }; treat both the same.
+      const result = await setTransactionNote(transactionId, value).catch(() => ({
+        error: 'Could not save the note. Check your connection and try again.',
+      }))
       if (result.error) {
+        clearNoteOverride(transactionId)
         toast.error(result.error)
         return
       }
-      setOpen(false)
-      toast.success(value.trim().length === 0 ? 'Note cleared' : 'Note saved')
+      toast.success(isClearing ? 'Note cleared' : 'Note saved')
     })
   }
 

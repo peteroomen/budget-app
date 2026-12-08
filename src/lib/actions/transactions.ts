@@ -56,7 +56,10 @@ export async function setTransactionNote(id: string, note: string): Promise<Acti
   const { error } = await supabase.from('transactions').update({ notes: value }).eq('id', id)
   if (error) return { error: error.message }
 
-  revalidatePath('/', 'layout')
+  // Notes only feed the transactions list, the dashboard snapshot, summary and chat
+  // context, so revalidate those pages rather than the whole layout.
+  revalidatePath('/transactions')
+  revalidatePath('/dashboard')
   revalidatePath('/summary')
   revalidatePath('/chat')
   return { error: null }

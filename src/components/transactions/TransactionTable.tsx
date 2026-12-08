@@ -16,6 +16,7 @@ import { RecurringBadge } from './RecurringBadge'
 import { ManualBadge } from './ManualBadge'
 import { DeleteTransactionButton } from './DeleteTransactionButton'
 import { NotePopover } from './NotePopover'
+import { TransactionNoteText, WhenNoNote } from './TransactionNote'
 
 const nzd = new Intl.NumberFormat('en-NZ', {
   style: 'currency',
@@ -182,7 +183,7 @@ export function TransactionTable({
                         Transfer
                       </Badge>
                     )}
-                    {!tx.notes && (
+                    <WhenNoNote transactionId={tx.id} serverNote={tx.notes}>
                       <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                         <NotePopover
                           transactionId={tx.id}
@@ -190,20 +191,20 @@ export function TransactionTable({
                           initialNote={tx.notes}
                         />
                       </span>
-                    )}
+                    </WhenNoNote>
                   </div>
-                  {tx.notes && (
-                    <div className="mt-0.5 flex items-start gap-1">
-                      <p className="font-display italic text-label leading-snug text-muted-foreground line-clamp-2">
-                        {tx.notes}
-                      </p>
-                      <NotePopover
-                        transactionId={tx.id}
-                        merchantLabel={tx.merchant_name ?? tx.description}
-                        initialNote={tx.notes}
-                      />
-                    </div>
-                  )}
+                  <TransactionNoteText
+                    transactionId={tx.id}
+                    serverNote={tx.notes}
+                    className="mt-0.5 flex items-start gap-1"
+                    textClassName="line-clamp-2"
+                  >
+                    <NotePopover
+                      transactionId={tx.id}
+                      merchantLabel={tx.merchant_name ?? tx.description}
+                      initialNote={tx.notes}
+                    />
+                  </TransactionNoteText>
                   {(tx.is_recurring || tx.category_source === 'manual') && (
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       <RecurringBadge transactionId={tx.id} isRecurring={tx.is_recurring} />

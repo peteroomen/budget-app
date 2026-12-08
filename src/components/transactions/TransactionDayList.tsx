@@ -7,6 +7,7 @@ import type { Category } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { DeleteTransactionButton } from './DeleteTransactionButton'
 import { NotePopover } from './NotePopover'
+import { TransactionNoteText } from './TransactionNote'
 
 interface Props {
   rows: TransactionRow[]
@@ -149,11 +150,12 @@ export function TransactionDayList({ rows, categories, className }: Props) {
                     <p className="text-label leading-snug text-muted-foreground">
                       {cat?.name ?? 'Uncategorised'}
                     </p>
-                    {txn.notes && (
-                      <p className="mt-0.5 font-display italic text-label leading-snug text-muted-foreground line-clamp-1">
-                        {txn.notes}
-                      </p>
-                    )}
+                    <TransactionNoteText
+                      transactionId={txn.id}
+                      serverNote={txn.notes}
+                      className="mt-0.5"
+                      textClassName="line-clamp-1"
+                    />
                   </div>
 
                   {/* Amount */}
