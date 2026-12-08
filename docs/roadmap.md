@@ -371,12 +371,52 @@ Use the app for 1–2 months as-is. If the duplicate-page friction is felt in pr
 
 ---
 
+## Known bugs — high priority
+
+- **Duplicate detection across import formats (HIGH, added 2026-12-08).**
+  - **The bug:** `selectNewOccurrences` (`src/lib/import/duplicates.ts`) and `commit_import`
+    match on the exact `(date, amount_cents, description)`. ANZ describes the same transaction
+    differently in CSV exports ("4835-\*\*\*\*-\*\*\*\*-4715 Df The Warehous") and in
+    statement PDFs ("EP THE WAREHOUSE …"). Re-importing overlapping months in the other format
+    therefore inserts duplicates.
+  - **Seen on 2026-12-08:** a 1,727-row PDF draft would have duplicated about 650 Apr–Aug rows.
+    The 1,075 genuinely new rows were inserted by hand instead, on days with no existing
+    transactions; every overlapping day matched exactly on count and sum.
+  - **Direction:** match on `(date, amount_cents)` occurrence counts within the account, with
+    the description used only as a tie-breaker. Treat a day whose count and sum already match
+    as fully covered. Show likely duplicates in the preview rather than dropping them silently.
+    The same matching should serve the Akahu backfill (item 4).
+  - **Check after fixing:** account balance reconciliation (slice 0 of item 3) should show no
+    unexplained amount across the re-imported months.
+
 ## Next enhancements — approved sequence
 
 1. **Reliability — merged in PR #40.** Atomic imports, household isolation, consistent totals and protected manual choices. Production migration status still needs verification.
-2. **ANZ automatic imports — implemented in PR #41, awaiting review/deployment.** Akahu Personal App, explicit account mapping, settled transactions, resumable daily imports, correction/deletion reconciliation and visible bank-data freshness. CSV/PDF remains available. Live credentials and consent are deployment steps.
-3. **Transaction catch-up on login.** A card-based review queue inspired by Tinder/Slack catch-up: confirm, correct category, skip and undo. Remember review progress; distinguish newly imported transactions from material bank corrections.
-4. **Weekly update emails — confirmed 2026-09-18.** A short household update using automatically imported transactions: month-to-date income, spending and net position; categories doing well or exceeding budgets; budget remaining and clearly labelled spending-pace estimates; and the number of transactions needing review, linked to catch-up. Include bank freshness and incomplete-import warnings so missing data never reads as good performance. Reuse the same financial calculations as the app, including refunds and transfer exclusions. Send on a household-selected weekly schedule in Pacific/Auckland, with per-recipient opt-in/unsubscribe, household membership checks and duplicate-safe delivery/retries. Build after automatic imports and persisted review state. Email provider setup and live delivery are separate activation steps; no emails are enabled by this roadmap change.
+2. **ANZ automatic imports — merged in PR #41; live sync stays off (`BANK_SYNC_ENABLED=false`) until production activation (`docs/anz-setup.md`).** Akahu Personal App, explicit account mapping, settled transactions, resumable daily imports, correction/deletion reconciliation and visible bank-data freshness. CSV/PDF remains available. Live credentials and consent are deployment steps.
+3. **Claude connector (read-only MCP server) — NEXT, approved 2026-12-08.** Ask Claude about household finances from claude.ai (web and mobile) through a read-only remote MCP server inside the app (`/api/mcp`). Auth is Supabase Auth's OAuth 2.1 server, RLS-scoped to the user's household, with a database-level guard so OAuth-client tokens can never write. Ten tools: coverage, overview, category, budget-vs-actual with historical caps, category detail with one-offs, merchant history, search, account activity, recurring and categories. Includes an audit log. Owner-only access (Megan doesn't use Claude). Plan: `docs/mcp-connector-plan.md`.
+   - **Slice 0 — stored account balances**: plan in `docs/work/2026-12-08-account-balances.md`. Real balances matter beyond the connector, for example net position, the multi-account view and statement reconciliation.
+4. **Akahu backfill without duplicates — added 2026-12-08; order relative to catch-up to confirm.** The Shared Spending link's `cutover_date` is 2026-12-05. Everything earlier came from PDF/CSV statement imports. When this item was added, September and October 2026 had no transactions and July stopped on 9 July; a multi-statement PDF import on 2026-12-08 has since filled Oct 2025–Nov 2026, so check the remaining gaps with balance reconciliation first. Re-running the sync only fetches from the cutover, and moving the cutover earlier would duplicate the statement rows. The feature:
+   - **Range:** the user picks a date range to backfill from Akahu for a linked account.
+   - **Staging:** incoming records are staged with the existing run, lease and window machinery, outside the daily cron.
+   - **Matching:** incoming records are matched against existing statement-imported rows (`source in ('csv','pdf')`, same account, not removed) on amount, date within ±1–2 days, and normalised merchant/description similarity. Matched rows are adopted (linked to the provider ID, keeping category, notes and recurring flags). Only genuinely missing rows are inserted.
+   - **Preview before commit:** to insert, adopted, ambiguous (the user resolves or skips) and statement-only rows (present in the statement but not in Akahu).
+   - **Commit:** atomic, like the other imports (ADR 004).
+
+   This builds on the daily sync's conservative adoption, which today requires an exact single date, amount and description match and stops the whole window on ambiguity (`finish_bank_sync`, `docs/anz-setup.md`). It also closes the coverage gaps the Claude connector reports.
+   - Open question: how far back Akahu returns transaction history for ANZ (and whether a Personal App can request older history than its first sync). The current code already assumes about 2 years (`earliestDate = access_granted_at − 730 days` in `src/lib/bank/akahu.ts`); confirm for ANZ. Account balances (slice 0 of item 3) let a backfill be checked against statement closing balances.
+
+5. **Import upload experience — added 2026-12-08.** A 64-page, 9-statement PDF now imports
+   correctly (PR #59, chunked reading), but takes a few minutes. The UI shows only a pending
+   state. On a phone, the request was lost when the screen locked or the user switched apps,
+   even though the server finished and staged a 1,727-row draft in `import_drafts`.
+   - **Progress:** show visible progress, for example "Reading pages 13–18 of 64" or a chunk
+     count; at minimum a spinner with elapsed time and "this can take a few minutes".
+   - **Resilience:** run the analysis so it survives the client disconnecting (a background job
+     with polling).
+   - **Resume:** the import page offers "You have an analysed preview waiting — review it" for
+     any unexpired, uncommitted draft of this user.
+6. **Transaction catch-up on login.** A card-based review queue inspired by Tinder/Slack catch-up: confirm, correct category, skip and undo. Remember review progress; distinguish newly imported transactions from material bank corrections.
+7. **Weekly update emails — merged in PR #46 behind `WEEKLY_EMAIL_ENABLED=false`; activation steps in `docs/weekly-email-setup.md`.** A short household update using automatically imported transactions: month-to-date income, spending and net position; categories doing well or exceeding budgets; budget remaining and clearly labelled spending-pace estimates; and the number of transactions needing review, linked to catch-up. Include bank freshness and incomplete-import warnings so missing data never reads as good performance. Reuse the same financial calculations as the app, including refunds and transfer exclusions. Send on a household-selected weekly schedule in Pacific/Auckland, with per-recipient opt-in/unsubscribe, household membership checks and duplicate-safe delivery/retries. Build after automatic imports and persisted review state. Email provider setup and live delivery are separate activation steps; no emails are enabled by this roadmap change.
 
 ## Future / Far Future
 
@@ -386,7 +426,7 @@ Use the app for 1–2 months as-is. If the duplicate-page friction is felt in pr
 | NZ spending benchmarks       | Stats NZ publishes Household Expenditure Survey (HES) data. No reliable live API — best approach is to pull HES table once, hardcode NZ median spend by category by household size, and inject into chat context + monthly summary as reference data. No external dependency, low maintenance. Could be a toggle in chat ("compare to NZ averages for a family of 4"). Stats NZ Infoshare API (`api.stats.govt.nz`) exists but is clunky — static snapshot preferred. |
 | AA fuel price context        | AA NZ publishes weekly regional fuel prices. Could contextualise fuel spend vs pump price movements — useful if fuel is a notable budget line. Static weekly fetch + store, surfaced in chat context.                                                                                                                                                                                                                                                                 |
 | RBNZ interest rate context   | RBNZ publishes the Official Cash Rate (OCR) and mortgage rate data. Useful context when mortgage refixes are coming up — Claude could flag "your fixed rate expires in 3 months, current 2-year rates are X%". Requires mortgage refix date as user input.                                                                                                                                                                                                            |
-| Push notifications           | Weekly email updates are now in the approved sequence above; push notifications remain deferred.                                                                                                                                                                                                                                                                                                                                                                      |
+| Push notifications           | Built in PR #48 behind `PUSH_NOTIFICATIONS_ENABLED=false`, which stays off until the live bank feed is confirmed (`docs/push-setup.md`).                                                                                                                                                                                                                                                                                                                              |
 | Axiom logging                | Only worthwhile if sharing with others or debugging production issues.                                                                                                                                                                                                                                                                                                                                                                                                |
 | Mobile app                   | React Native / Expo once web is solid.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | OAuth login                  | Google/Apple login — useful if sharing with more people.                                                                                                                                                                                                                                                                                                                                                                                                              |
