@@ -1,16 +1,12 @@
 'use client'
 
 import { useTransition } from 'react'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { setCategoryOverride } from '@/lib/actions/transactions'
+import { toast } from 'sonner'
+import { Select, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { deleteMerchantMapping } from '@/lib/actions/merchant-map'
 import type { Category } from '@/types'
+import { CategoryLabel, CategoryOptions } from './CategoryOptions'
+import { UNCATEGORISED_VALUE, useTransactionCategory } from './useTransactionCategory'
 
 interface Props {
   transactionId: string
@@ -27,66 +23,37 @@ export function CategoryCell({
   hasMerchantMapping,
   categories,
 }: Props) {
-  const [isPending, startTransition] = useTransition()
-
-  function handleCategoryChange(value: string) {
-    const newCategoryId = value === 'none' ? null : value
-    startTransition(async () => {
-      await setCategoryOverride(transactionId, merchantName, newCategoryId)
-    })
-  }
+  const {
+    categoryId: shownCategoryId,
+    isPending: isSaving,
+    setCategory,
+  } = useTransactionCategory(transactionId, merchantName, categoryId)
+  const [isForgetting, startForget] = useTransition()
+  const isPending = isSaving || isForgetting
 
   function handleForgetMapping() {
     if (!merchantName) return
-    startTransition(async () => {
-      await deleteMerchantMapping(merchantName)
+    startForget(async () => {
+      const result = await deleteMerchantMapping(merchantName)
+      if (result.error) toast.error(result.error)
     })
   }
 
-  const selectedCategory = categories.find((c) => c.id === categoryId)
+  const selectedCategory = categories.find((c) => c.id === shownCategoryId)
 
   return (
     <div className={`flex items-center gap-1 ${isPending ? 'opacity-50' : ''}`}>
       <Select
-        value={categoryId ?? 'none'}
-        onValueChange={handleCategoryChange}
+        value={shownCategoryId ?? UNCATEGORISED_VALUE}
+        onValueChange={setCategory}
         disabled={isPending}
       >
         <SelectTrigger className="h-7 text-xs w-44 border-transparent hover:border-input focus:border-input transition-colors">
           <SelectValue>
-            {selectedCategory ? (
-              <span className="flex items-center gap-1.5 min-w-0">
-                {selectedCategory.color && (
-                  <span
-                    className="inline-block w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: selectedCategory.color }}
-                  />
-                )}
-                <span className="truncate">{selectedCategory.name}</span>
-              </span>
-            ) : (
-              <span className="text-muted-foreground">Uncategorised</span>
-            )}
+            <CategoryLabel category={selectedCategory} />
           </SelectValue>
         </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="none">
-            <span className="text-muted-foreground">Uncategorised</span>
-          </SelectItem>
-          {categories.map((cat) => (
-            <SelectItem key={cat.id} value={cat.id}>
-              <span className="flex items-center gap-1.5">
-                {cat.color && (
-                  <span
-                    className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: cat.color }}
-                  />
-                )}
-                {cat.name}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
+        <CategoryOptions categories={categories} />
       </Select>
 
       {hasMerchantMapping && merchantName && (
