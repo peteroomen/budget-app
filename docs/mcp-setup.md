@@ -55,7 +55,10 @@ endpoint rejects every token.
      them.
 7. **Connect:** approve on the Tide consent page. Then on the connector's page, set each Tide
    tool to **Always allow**.
-8. **Before relying on it:** check whether an OAuth token can change your email or password
+8. **Rate limit:** Vercel → Firewall → add a rate-limit rule for path prefix `/api/mcp`,
+   for example 60 requests per minute per IP, returning 429. The code already caps
+   ranges, rows (≤200 per search page) and request size, with `maxDuration` 30 s.
+9. **Before relying on it:** check whether an OAuth token can change your email or password
    through Supabase Auth's `/auth/v1/user`. This is outside the database guard. Record the
    result in ADR 010.
 
