@@ -42,6 +42,8 @@ approach first. Small changes go straight ahead.
   name with an empty value on macOS (ADR 002).
 - Node 22 is required. On a Mac, run `source ~/.nvm/nvm.sh && nvm use 22` before pnpm scripts.
 - `next lint` rewrites `tsconfig.json`. Revert that change before you commit.
+- A new public table needs the `oauth_read_only` and `oauth_read_only_truncate` triggers
+  (`reject_oauth_client_write`), or `tests/mcp-database.test.cjs` fails (ADR 010).
 - Keep Next.js at `15.5.18` or later. Do not downgrade: Vercel blocks 15.3.3 for a CVE.
 
 ## Conventions
