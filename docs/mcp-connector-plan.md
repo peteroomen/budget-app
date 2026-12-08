@@ -5,17 +5,17 @@ code yet.** Slice 0 (stored account balances) gets its own plan first.
 
 ### Decisions (2026-12-08)
 
-| Question                 | Decision                                                                                                                                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account balances         | **Slice 0**, planned separately: stored balances affect more of the app than the connector. `get_account_activity` returns balances once slice 0 has shipped (§3).                                                     |
-| Roadmap                  | Added as the next item in `docs/roadmap.md` ("Next enhancements").                                                                                                                                                     |
-| Supabase plan            | The project is on the **Free plan**. Supabase lists the OAuth 2.1 Server (public beta since Nov 2025) as included on Free at no separate charge. OAuth sign-ins count toward MAU (50k on Free). Beta risk noted in §2. |
-| Claude OAuth client mode | Researched (§2): use Claude's **"Use your own OAuth client"** option with a client pre-registered in Supabase. Supabase's docs don't list support for Claude's preferred CIMD method, and DCR stays off.               |
-| Transaction notes        | **Included** in tool output (as in the in-app chat), and treated as untrusted text.                                                                                                                                    |
-| Who can connect          | **Both household members** (Peter and Megan), each with their own Tide login and Claude account.                                                                                                                       |
-| Audit log                | **Yes**: an `mcp_call_log` table (§4).                                                                                                                                                                                 |
-| Historical caps          | **Yes**: surface the archived per-month caps for months before the 2026-08-31 switch to standing caps (§3, tool 4).                                                                                                    |
-| One-off thresholds       | **Accepted** as the starting rule; tune them against real data during slice D.                                                                                                                                         |
+| Question                 | Decision                                                                                                                                                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account balances         | **Slice 0**, planned separately: stored balances affect more of the app than the connector. `get_account_activity` returns balances once slice 0 has shipped (§3).                                                            |
+| Roadmap                  | Added as the next item in `docs/roadmap.md` ("Next enhancements").                                                                                                                                                            |
+| Supabase plan            | The project is on the **Free plan**. Supabase lists the OAuth 2.1 Server (public beta since Nov 2025) as included on Free at no separate charge. OAuth sign-ins count toward MAU (50k on Free). Beta risk noted in §2.        |
+| Claude OAuth client mode | Researched (§2): use Claude's **"Use your own OAuth client"** option with a client pre-registered in Supabase. Supabase's docs don't list support for Claude's preferred CIMD method, and DCR stays off.                      |
+| Transaction notes        | **Included** in tool output (as in the in-app chat), and treated as untrusted text.                                                                                                                                           |
+| Who can connect          | **Owner only (Peter)**, changed 2026-12-08: Megan doesn't use Claude. Enforced by a user allowlist (`MCP_ALLOWED_USER_IDS`) at consent and on every request. Adding her later means adding her user ID; nothing else changes. |
+| Audit log                | **Yes**: an `mcp_call_log` table (§4).                                                                                                                                                                                        |
+| Historical caps          | **Yes**: surface the archived per-month caps for months before the 2026-08-31 switch to standing caps (§3, tool 4).                                                                                                           |
+| One-off thresholds       | **Accepted** as the starting rule; tune them against real data during slice D.                                                                                                                                                |
 
 ## Goal
 
@@ -131,8 +131,7 @@ authentication, so no third-party identity provider is needed.
     whether `readOnlyHint` changes prompting, so set Always allow by hand.
 
 - **Decision:** pre-register one Supabase OAuth client for Claude and choose **"Use your own
-  OAuth client"** in Claude. DCR stays off. Both members use the same client ID, because the
-  client identifies Claude, not the person.
+  OAuth client"** in Claude. DCR stays off.
 - **Beta risk:** the API names (`supabase.auth.oauth.*`) and dashboard paths may change. Pin the
   `@supabase/supabase-js` version used in slice C, and keep the consent page thin so a change
   stays local.
@@ -165,8 +164,8 @@ authentication, so no third-party identity provider is needed.
    - calls `supabase.auth.oauth.getAuthorizationDetails(authorization_id)`;
    - **refuses** unless the `client_id` is on an env allowlist (`MCP_ALLOWED_CLIENT_IDS`), the
      redirect URI is `https://claude.ai/api/mcp/auth_callback`, and the user has an active
-     household (`get_my_household_id()` is not null). Any member of the household can approve;
-     Peter and Megan each connect with their own login;
+     household (`get_my_household_id()` is not null), and the user ID is in
+     `MCP_ALLOWED_USER_IDS` (owner only for now);
    - shows "Claude wants **read-only** access to <household name>" with Approve and Deny buttons,
      wired to `approveAuthorization` and `denyAuthorization`. These calls go through a server
      action (the rule against direct Supabase calls from components still applies).
@@ -179,7 +178,7 @@ authenticated`, `aud: authenticated`) plus **`client_id`**. Refresh tokens rotat
 `verifyToken(req, bearer)` in `src/lib/mcp/auth.ts`:
 
 - `getClaims(bearer)` checks the signature, `exp` and `iss`. It must also check `role ===
-'authenticated'`, that `client_id` is in `MCP_ALLOWED_CLIENT_IDS`, and `aal` if MFA is later
+'authenticated'`, that `client_id` is in `MCP_ALLOWED_CLIENT_IDS`, that `sub` is in `MCP_ALLOWED_USER_IDS`, and `aal` if MFA is later
   required. Anything else gets a 401.
 - Returns `AuthInfo { token, clientId, scopes: ['tide:read'], extra: { userId } }`.
 
@@ -392,8 +391,8 @@ PostgREST accepts GET for it. Worth doing only if it's cheap.
    there are no prompts. They're all read-only.
 6. Mobile: the connection runs from Anthropic's cloud, so it works in the iOS and Android apps on
    the same Claude account. Enable Tide from the chat's tools menu if it isn't on.
-7. Megan: same steps with her own Claude account and her own Tide login. RLS gives her the same
-   active household. On a Free Claude plan, Tide uses her one custom-connector slot.
+7. Owner only: Megan doesn't use Claude. If that changes, add her user ID to
+   `MCP_ALLOWED_USER_IDS`, and she connects with her own Claude account and Tide login.
 
 ### Test plan
 
@@ -458,7 +457,7 @@ PostgREST accepts GET for it. Worth doing only if it's cheap.
 | B     | DB migration: OAuth read-only guard (restrictive policies and RPC guards), `archived_budget_caps`, `mcp_call_log` and `log_mcp_call`; PGlite tests; schema doc          | 1 day       |
 | C     | Asymmetric signing keys (operator), Supabase OAuth server config and client, consent page, `?next=` login return, middleware bypasses, resource metadata, `verifyToken` | 1 day       |
 | D     | MCP route plus 10 tools with coverage, one-off, historical-cap and treatment logic; audit logging; unit tests                                                           | 2 days      |
-| E     | Inspector and claude.ai testing (web, mobile, both members), refresh-token check, threshold tuning, ADR 010, roadmap, architecture and schema docs                      | 0.5 day     |
+| E     | Inspector and claude.ai testing (web, mobile), refresh-token check, threshold tuning, ADR 010, roadmap, architecture and schema docs                                    | 0.5 day     |
 |       | **Total (excluding slice 0)**                                                                                                                                           | **~5 days** |
 
 These could ship as two PRs (A+B as a "foundation" PR, then C+D+E). CLAUDE.md says one roadmap
@@ -474,5 +473,5 @@ item per PR, so confirm the preference when slice A starts.
    profile?
 
 Settled on 2026-12-08: account balances (slice 0), roadmap placement, Supabase Free plan, Claude
-OAuth client mode, notes included, both members, audit log, historical caps, one-off thresholds.
+OAuth client mode, notes included, owner-only access, audit log, historical caps, one-off thresholds.
 See the Decisions table at the top.
