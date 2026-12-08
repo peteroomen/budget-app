@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { localPath } from '@/lib/utils/local-redirect'
 
 export async function signIn(
   _prevState: { error: string | null },
@@ -16,7 +17,7 @@ export async function signIn(
 
   if (error) return { error: error.message }
 
-  redirect('/dashboard')
+  redirect(localPath(formData.get('next')))
 }
 
 export async function signOut(): Promise<void> {

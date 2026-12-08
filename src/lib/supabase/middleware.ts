@@ -1,11 +1,18 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { localPath } from '@/lib/utils/local-redirect'
 
 const PUBLIC_PATHS = ['/login', '/auth/callback', '/auth/confirm']
 
-// These endpoints authenticate themselves (cron secret) or a one-time token;
-// they must not run through browser-cookie auth or redirect logged-out callers.
-const SELF_AUTH_PATHS = ['/api/cron/', '/api/email/unsubscribe']
+// These endpoints authenticate themselves (cron secret, one-time token or OAuth bearer
+// token) or are public metadata; they must not run through browser-cookie auth or
+// redirect logged-out callers.
+const SELF_AUTH_PATHS = [
+  '/api/cron/',
+  '/api/email/unsubscribe',
+  '/api/mcp',
+  '/.well-known/oauth-protected-resource',
+]
 
 // SupabaseAuthClient extends GoTrueClient at runtime but certain build environments
 // (Vercel + pnpm@10 strict isolation) fail to resolve the inherited getUser() method.
@@ -59,12 +66,18 @@ export async function updateSession(request: NextRequest) {
   if (!user && !isPublic && !isRoot) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    url.search = ''
+    // Return to the page after sign-in, e.g. the connector consent page.
+    if (request.method === 'GET')
+      url.searchParams.set('next', `${pathname}${request.nextUrl.search}`)
     return NextResponse.redirect(url)
   }
 
   if (user && pathname === '/login') {
     const url = request.nextUrl.clone()
-    url.pathname = '/dashboard'
+    const next = new URL(localPath(request.nextUrl.searchParams.get('next')), request.url)
+    url.pathname = next.pathname
+    url.search = next.search
     return NextResponse.redirect(url)
   }
 
