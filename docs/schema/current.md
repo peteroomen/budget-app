@@ -2,7 +2,7 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20261208000000_account_balances.sql` (production status of each migration: check deploy history)
+**Migrations:** up to `20261208000001_mcp_read_only.sql` (production status of each migration: check deploy history)
 **Last updated:** 2026-12-08
 
 ---
@@ -254,3 +254,22 @@ No push is sent by this migration alone. See `docs/push-setup.md` for activation
   replaces a newer one. It rejects timestamps more than an hour in the future.
 - Bank-feed balances are recorded only when live bank sync runs (`BANK_SYNC_ENABLED`, see
   `docs/anz-setup.md`) or on a manual "Sync now".
+
+## Claude connector (read-only guard)
+
+- `oauth_client_id()`: the `client_id` claim of the request JWT, or null. Supabase OAuth access
+  tokens carry it; app sessions and the service role do not.
+- `reject_oauth_client_write()` runs as two triggers on **every public table except
+  `mcp_call_log`**: `oauth_read_only` (before insert/update/delete, per row) and
+  `oauth_read_only_truncate` (before truncate). They raise `42501` for OAuth-client tokens.
+  Triggers also cover security-definer RPCs, which bypass RLS. **New tables must add both
+  triggers**; `tests/mcp-database.test.cjs` enforces this. See ADR 010.
+- `mcp_call_log`: UUID id; `household_id` FK; nullable `user_id`; `client_id`; `tool`;
+  `params` jsonb (structured filters only, never free text or figures); `status`; `row_count`;
+  `duration_ms`; `created_at`. RLS: household members read; no client write grants.
+- `log_mcp_call(text, jsonb, text, integer, integer)`: security definer, connector sessions only.
+  It derives the user, household and client from the token, checks the tool name against the
+  ten tool names, caps `params` at 2 kB, and deletes that household's rows older than 180 days.
+- `archived_budget_caps(text)`: stable security definer. Returns `(category_id, amount_cents)`
+  from `archive.budgets_monthly` for the active household and a `YYYY-MM` month. `archive`
+  stays unexposed.
