@@ -36,7 +36,9 @@ endpoint rejects every token.
 3. **Register Claude:** OAuth Server → Clients → new client.
    - Name: `Claude`.
    - Redirect URI: `https://claude.ai/api/mcp/auth_callback`.
-   - Type: confidential (`client_secret_basic`).
+   - Type: confidential, token endpoint auth method **`client_secret_post`**. Claude sends
+     the secret in the request body; with `client_secret_basic` the token exchange fails with
+     "client is registered for 'client_secret_basic' but 'client_secret_post' was used".
    - Keep the client secret in your password manager only.
 4. **Vercel env (Production):**
    - `MCP_ALLOWED_CLIENT_IDS`: the client ID from step 3.
