@@ -53,15 +53,17 @@ test('a missing statement month shows as an unexplained gap; $1 is tolerated', (
   assert.equal(duplicated[0].status, 'gap')
 })
 
-test('pending on a bank-feed point widens the tolerance by available minus current', () => {
+test('available minus current (overdraft limit) never hides a gap', () => {
+  // Real data, 8–9 Dec 2026: Akahu current -1,730.65 with available 269.35 ($2,000 overdraft),
+  // then a manual -1,738.65 with no transactions between: an $8 gap must show.
   const points = [
-    point('2026-12-01', 100000),
-    point('2026-12-08', 90000, 'akahu', { available_cents: 85000 }),
+    point('2026-12-08', -173065, 'akahu', { available_cents: 26935 }),
+    point('2026-12-09', -173865),
   ]
-  const spans = reconcile(points, [tx('2026-12-05', -5000)])
-  assert.equal(spans[0].unexplained_cents, -5000)
-  assert.equal(spans[0].pending_allowance_cents, 5000)
-  assert.equal(spans[0].status, 'small')
+  const spans = reconcile(points, [])
+  assert.equal(spans[0].unexplained_cents, -800)
+  assert.equal(spans[0].status, 'gap')
+  assert.equal('pending_allowance_cents' in spans[0], false)
 })
 
 test('one anchor per day prefers the bank feed; latest and staleness', () => {
