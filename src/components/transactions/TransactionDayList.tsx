@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { DeleteTransactionButton } from './DeleteTransactionButton'
 import { NotePopover } from './NotePopover'
 import { TransactionNoteText } from './TransactionNote'
+import { MobileCategorySelect } from './MobileCategorySelect'
 
 interface Props {
   rows: TransactionRow[]
@@ -147,9 +148,13 @@ export function TransactionDayList({ rows, categories, className }: Props) {
                         variant="mobile"
                       />
                     </div>
-                    <p className="text-label leading-snug text-muted-foreground">
-                      {cat?.name ?? 'Uncategorised'}
-                    </p>
+                    <MobileCategorySelect
+                      transactionId={txn.id}
+                      merchantName={txn.merchant_name}
+                      merchantLabel={txn.merchant_name ?? txn.description}
+                      categoryId={txn.category_id}
+                      categories={categories}
+                    />
                     <TransactionNoteText
                       transactionId={txn.id}
                       serverNote={txn.notes}
