@@ -3,7 +3,16 @@
 **Date:** 2026-12-08
 **Branch (when built):** `feature/account-balances`
 **Roadmap:** "Next enhancements" item 3, slice 0. Its parent plan is `docs/mcp-connector-plan.md`.
-**Status:** plan only. **Confirm the approach before building.**
+**Status:** approach agreed 2026-12-08. **Blocked on step 0** (one real Akahu response checked by the owner) before building.
+
+### Decisions (2026-12-08)
+
+| Question                 | Decision                                                                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Savings                  | **Link it to Akahu** (operator step on Settings → Bank after this ships). Its balance then records automatically, and transactions import from its cutover. |
+| Reconciliation tolerance | **$1**, plus any pending amount (`available − current`) on Akahu points.                                                                                    |
+| Statement anchors        | **Typed by hand** from old statements through the manual dialog. PDF extraction stays deferred.                                                             |
+| Akahu response           | **Check a real response before building** (step 0 below).                                                                                                   |
 
 ## Goal
 
@@ -129,7 +138,7 @@ p_balance, p_available)`, called from `syncLink` after `finish_bank_sync`. Execu
    trigger, RLS select policy, `record_bank_balance` (service role) and `set_account_balance` /
    `delete_account_balance` (authenticated, ownership-checked). The migration runs with the
    deploy. Update `docs/schema/current.md`.
-2. `akahu.ts`: parse and validate balance fields; unit tests with real-shaped fixtures, including
+2. `akahu.ts`: parse and validate balance fields per the step 0 findings; unit tests with real-shaped fixtures, including
    missing `refreshed.balance`, non-NZD, fractional cents and negative (overdrawn) balances.
 3. `sync.ts`: record the balance after a successful finish. A failure is logged with
    `logBankError` and doesn't affect the run result. Extend `tests/bank*.test.cjs`.
@@ -166,21 +175,55 @@ p_balance, p_available)`, called from `syncLink` after `finish_bank_sync`. Execu
 - PDF opening and closing balance extraction.
 - Balances in the chat context, monthly summary, weekly email or push alerts.
 - Dashboard net-position card (Phase 5 multi-account view).
-- Linking the Savings account to Akahu: an operator step on Settings → Bank, if wanted.
+- Linking the Savings account to Akahu. Agreed, but it's an operator step on Settings → Bank after
+  deploy, and it needs `BANK_SYNC_ENABLED` and the production activation in `docs/anz-setup.md`.
+  Pick its cutover with the Akahu backfill item in mind: anything before the cutover comes only
+  from statements or a later backfill.
 
-## Open questions
+## Step 0: check a real Akahu response (owner, before building)
 
-1. **Akahu field names and pending:** confirm on a real response that `balance.current`
-   excludes pending authorisations (so it reconciles against settled transactions) and that
-   `refreshed.balance` exists. Plan: the owner runs "Discover accounts" on production with a
-   temporary server-side log of the balance object's **keys only**, then removes the log. Or check
-   Akahu's account model docs.
-2. **Savings:** link it to Akahu as well? Then its balance and transactions import from the
-   cutover, and savings transfers show up on both sides (already handled by transfer categories).
-   Or keep it manual-only.
-3. **Tolerance:** is $1 (plus pending) right for "reconciles", or do you want exact?
-4. **Statement anchors:** are you happy to type 5–8 closing balances from old statements by hand
-   (April–November) to measure the gaps, or should PDF extraction come forward?
+**What Akahu's docs confirm** (developers.akahu.nz, "The account model" and the `GET /accounts/{id}`
+reference, read 2026-12-08):
+
+- `balance.currency` (required), `balance.current` (required, number), `balance.available`
+  (optional), `balance.limit` (optional, only when the bank provides it) and `balance.overdrawn`
+  (boolean).
+- "A negative balance indicates the amount owed to the account issuer."
+- `refreshed.balance` is "the ISO 8601 timestamp when the balance was last retrieved", separate
+  from `refreshed.transactions`.
+
+**What the docs don't say**, which only a real response can settle:
+
+- Whether amounts are dollars as decimals. The examples suggest so, and transaction `amount` is
+  already treated as dollars in `parseBankRow`.
+- Whether `current` includes pending transactions, and how `available` differs. This decides what
+  reconciliation compares against settled transactions.
+
+**How to check (about 5 minutes, nothing written anywhere):** on your own machine, with the two
+tokens from Vercel's env (`AKAHU_APP_TOKEN`, `AKAHU_USER_TOKEN`). This prints balances and
+timestamps only, no transactions:
+
+```bash
+curl -s https://api.akahu.io/v1/accounts \
+  -H "Authorization: Bearer $AKAHU_USER_TOKEN" -H "X-Akahu-Id: $AKAHU_APP_TOKEN" \
+  | jq '.items[] | {name, type, status, balance, refreshed}'
+```
+
+Then compare with the ANZ app, ideally while a card purchase is still **pending**:
+
+1. Does `current` equal ANZ's "Balance" or its "Available" figure?
+2. Is the pending purchase reflected in `current`, in `available`, or in neither?
+3. Are the values dollars (for example `1234.56`)?
+4. Is `refreshed.balance` present for both Spending and Savings? Savings may appear even though it
+   isn't linked in Tide yet.
+
+Paste the answers, or the `jq` output with the numbers blurred if you prefer, and I'll lock the
+parser and reconciliation rule:
+
+- **If `current` excludes pending:** reconcile `current` against settled transactions; the
+  tolerance stays $1.
+- **If `current` includes pending:** reconcile against `current − pending`, where pending is
+  estimated from `available` or skipped, and mark same-day points as approximate.
 
 ## Notes for the Akahu backfill item
 
