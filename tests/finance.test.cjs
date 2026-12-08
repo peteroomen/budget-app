@@ -86,6 +86,18 @@ test('multiset previews preserve repeated identical purchases', () => {
   assert.equal(selectNewOccurrences([row, row], [row]).length, 1)
   assert.equal(selectNewOccurrences([row, row], [row, row]).length, 0)
 })
+test('duplicates match across formats that describe the same transaction differently', () => {
+  const csv = {
+    date: '2026-07-07',
+    amount_cents: -14547,
+    description: '4835-****-****-4715  Df The Warehous',
+  }
+  const pdf = { date: '2026-07-07', amount_cents: -14547, description: 'VT THE WAREHOUSE' }
+  const other = { date: '2026-07-07', amount_cents: -2154, description: 'VT FOUR SQUARE' }
+  assert.deepEqual(selectNewOccurrences([pdf, other], [csv]), [other])
+  assert.deepEqual(selectNewOccurrences([pdf, pdf], [csv]), [pdf])
+  assert.equal(selectNewOccurrences([{ ...pdf, date: '2026-07-08' }], [csv]).length, 1)
+})
 test('NZ calendar boundaries and invalid months', () => {
   assert.equal(nzDate(new Date('2026-08-31T13:00:00Z')), '2026-09-01')
   assert.equal(monthStatus('2026-09', new Date('2026-08-31T13:00:00Z')).dayOfMonth, 1)

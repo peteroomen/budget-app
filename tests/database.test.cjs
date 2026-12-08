@@ -147,8 +147,17 @@ test('migrations, household boundaries and atomic imports in PostgreSQL', async 
       await asUser(u1)
     }
   )
+  await t.test('a different description for the same date and amount is a duplicate', async () => {
+    const before = (await value('select count(*)::int as n from transactions')).n
+    const reworded = { ...row, description: 'EP COFFEE ROASTERY 4835 C' }
+    assert.equal((await commit(await stage([reworded, reworded, reworded]))).newCount, 0)
+    assert.equal((await commit(await stage([{ ...reworded, date: '2026-10-01' }]))).newCount, 1)
+    assert.equal((await value('select count(*)::int as n from transactions')).n, before + 1)
+  })
   await t.test('rolls back transactions, mappings and history together on failure', async () => {
-    const draft = await stage([{ ...row, description: 'ROLLBACK', merchantName: 'ROLLBACK' }])
+    const draft = await stage([
+      { ...row, amountCents: -1251, description: 'ROLLBACK', merchantName: 'ROLLBACK' },
+    ])
     await db.exec(`reset role; create function public.fail_history() returns trigger language plpgsql as $$ begin raise exception 'injected failure'; end $$;
       create trigger fail_history before insert on import_history for each row execute function fail_history(); set role authenticated;`)
     await assert.rejects(commit(draft), /injected failure/)
@@ -172,7 +181,7 @@ test('migrations, household boundaries and atomic imports in PostgreSQL', async 
   await t.test(
     'human category edits win over stale previews and automatic recategorisation',
     async () => {
-      const draft = await stage([{ ...row, description: 'AFTER EDIT' }])
+      const draft = await stage([{ ...row, amountCents: -1252, description: 'AFTER EDIT' }])
       const tx = (await value('select id from transactions limit 1')).id
       const other = (
         await value("select id from categories where type='expense' and id<>$1 limit 1", [c1])
