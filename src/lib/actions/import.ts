@@ -14,6 +14,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { parseCsv } from '@/lib/parsers/csv'
+import { mapLimit, splitPdf, type PdfChunk } from '@/lib/parsers/pdf-chunks'
 import { normaliseMerchant } from '@/lib/parsers/normalise'
 import { getMerchantMappingsForImport } from '@/lib/queries/merchant-map'
 import { getCategories } from '@/lib/queries/categories'
@@ -54,66 +55,64 @@ async function handleCsv(
   return { rows: parsed.rows, format: parsed.format }
 }
 
-async function handlePdf(
-  file: File
-): Promise<
-  | { rows: { date: string; amount_cents: number; description: string }[]; format: string }
-  | { error: string }
-> {
-  const buffer = await file.arrayBuffer()
-  const base64 = Buffer.from(buffer).toString('base64')
-
-  const client = new Anthropic({
-    apiKey: process.env.TIDE_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
-  })
-  const response = await client.messages.create({
-    model: 'claude-sonnet-5-5',
-    max_tokens: 16000,
-    output_config: {
-      effort: 'low',
-      format: {
-        type: 'json_schema',
-        schema: {
-          type: 'object',
-          properties: {
-            transactions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  date: { type: 'string' },
-                  amount: { type: 'number' },
-                  description: { type: 'string' },
-                },
-                required: ['date', 'amount', 'description'],
-                additionalProperties: false,
-              },
-            },
-          },
-          required: ['transactions'],
-          additionalProperties: false,
-        },
-      },
-    },
-    messages: [
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'document',
-            source: { type: 'base64', media_type: 'application/pdf', data: base64 },
-          },
-          {
-            type: 'text',
-            text: `You are a bank statement parser for New Zealand bank statements.
+const PDF_PROMPT = `You are a bank statement parser for New Zealand bank statements.
 
 Extract all transactions. For each one give:
 - "date": ISO date string YYYY-MM-DD
 - "amount": number in NZD — negative for debits (money out), positive for credits (money in, e.g. salary, refunds)
 - "description": merchant/payee name exactly as in the statement
 
-Exclude opening balance, closing balance, and any summary rows — only real transactions.`,
+Exclude opening balance, closing balance, and any summary rows — only real transactions.`
+
+const PDF_SCHEMA = {
+  type: 'object',
+  properties: {
+    transactions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          date: { type: 'string' },
+          amount: { type: 'number' },
+          description: { type: 'string' },
+        },
+        required: ['date', 'amount', 'description'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['transactions'],
+  additionalProperties: false,
+} as const
+
+/** Parallel Claude requests per PDF. A year of statements is about a dozen chunks. */
+const PDF_CONCURRENCY = 8
+
+async function extractChunk(
+  client: Anthropic,
+  chunk: PdfChunk,
+  totalPages: number
+): Promise<{ transactions: unknown[] } | { error: string }> {
+  const context =
+    totalPages > chunk.lastPage - chunk.firstPage + 1
+      ? `\n\nThis is pages ${chunk.firstPage}–${chunk.lastPage} of a ${totalPages}-page file. Extract only the transactions on these pages.` +
+        (chunk.periodHint
+          ? ` These pages belong to the statement period ${chunk.periodHint}; use it to give every date the right year.`
+          : '')
+      : ''
+  const response = await client.messages.create({
+    model: 'claude-sonnet-5-5',
+    max_tokens: 16000,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: PDF_SCHEMA } },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: chunk.base64 },
           },
+          { type: 'text', text: PDF_PROMPT + context },
         ],
       },
     ],
@@ -123,16 +122,35 @@ Exclude opening balance, closing balance, and any summary rows — only real tra
     return { error: 'PDF extraction was incomplete. Try a smaller statement or CSV export.' }
   const first = response.content.find((block) => block.type === 'text')
   if (!first) return { error: 'Unexpected response from Claude' }
-
-  let parsed: unknown
   try {
-    parsed = (JSON.parse(first.text) as { transactions?: unknown }).transactions
+    const parsed = (JSON.parse(first.text) as { transactions?: unknown }).transactions
+    if (!Array.isArray(parsed)) return { error: 'Claude did not return a JSON array' }
+    return { transactions: parsed }
   } catch {
     return { error: 'Could not parse transactions from this PDF — try again or use a CSV export' }
   }
+}
 
-  if (!Array.isArray(parsed)) return { error: 'Claude did not return a JSON array' }
+async function handlePdf(
+  file: File
+): Promise<
+  | { rows: { date: string; amount_cents: number; description: string }[]; format: string }
+  | { error: string }
+> {
+  const chunks = await splitPdf(await file.arrayBuffer())
+  if (chunks.length === 0) return { error: 'No transactions found in this PDF' }
+  const totalPages = chunks[chunks.length - 1]!.lastPage
 
+  const client = new Anthropic({
+    apiKey: process.env.TIDE_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
+  })
+  const results = await mapLimit(chunks, PDF_CONCURRENCY, (chunk) =>
+    extractChunk(client, chunk, totalPages)
+  )
+  const failed = results.find((r) => 'error' in r)
+  if (failed && 'error' in failed) return { error: failed.error }
+
+  const parsed = results.flatMap((r) => ('transactions' in r ? r.transactions : []))
   if (parsed.length > MAX_IMPORT_ROWS || !parsed.every(isParsedTransaction))
     return { error: 'PDF contains invalid or too many transactions. Please use a CSV export.' }
   const transactions = parsed as ParsedTransaction[]

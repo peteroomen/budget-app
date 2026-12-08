@@ -1,3 +1,6 @@
+// Large PDFs are read in parallel chunks by Claude, which can take a minute or two.
+export const maxDuration = 300
+
 import { getAccounts } from '@/lib/queries/accounts'
 import { getRecentImportHistory } from '@/lib/queries/import-history'
 import { ImportForm } from '@/components/import/ImportForm'
