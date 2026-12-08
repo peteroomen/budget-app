@@ -2,8 +2,8 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20260918000000_anz_bank_sync.sql` on `feature/anz-auto-import` (production deployment not verified)
-**Last updated:** 2026-09-18
+**Migrations:** up to `20261208000000_account_balances.sql` (production status of each migration: check deploy history)
+**Last updated:** 2026-12-08
 
 ---
 
@@ -238,3 +238,19 @@ No email is sent by this migration alone. See `docs/weekly-email-setup.md` for a
   once. Service-only (RLS enabled, no client policies).
 
 No push is sent by this migration alone. See `docs/push-setup.md` for activation.
+
+## Account balances
+
+- `account_balances`: UUID id; `account_id` FK (cascade delete); `as_of` timestamptz; `as_of_date`
+  (NZ date; the balance is after that day's settled transactions); `balance_cents` bigint
+  (signed, negative = owed or overdrawn); nullable `available_cents` (bank feed only);
+  `source` `akahu` | `manual`; nullable `note` (≤200 chars); nullable `created_by` (auth FK);
+  `created_at`. UNIQUE `(account_id, as_of_date, source)`. Index `(account_id, as_of_date)`.
+- RLS: household members read rows for their active household's accounts. They insert, update
+  and delete **manual** rows only, with `created_by = auth.uid()`. A trigger blocks changing a
+  row's account or source. The service role writes bank-feed rows.
+- `record_bank_balance(uuid, timestamptz, bigint, bigint)`: service-only security definer. Maps
+  a bank link to its account and upserts that NZ day's Akahu reading; an older reading never
+  replaces a newer one. It rejects timestamps more than an hour in the future.
+- Bank-feed balances are recorded only when live bank sync runs (`BANK_SYNC_ENABLED`, see
+  `docs/anz-setup.md`) or on a manual "Sync now".
