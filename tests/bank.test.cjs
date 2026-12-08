@@ -1,6 +1,12 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { Akahu, parseBankRow, parseAccount, queryBounds } = require('../src/lib/bank/akahu.ts')
+const {
+  Akahu,
+  parseBankRow,
+  parseAccount,
+  queryBounds,
+  akahuMerchant,
+} = require('../src/lib/bank/akahu.ts')
 const { bankConfig } = require('../src/lib/bank/config.ts')
 
 const row = {
@@ -184,4 +190,19 @@ test('feed status does not confuse partial imports or fresh history with fresh c
     /36 hours/
   )
   assert.match(bankContext([{ ...link, enabled: false }]), /Do not interpret low spending/)
+})
+
+test('Akahu merchant names match PDF statement merchant keys', () => {
+  // Real descriptions from the first live ANZ sync (5–7 Dec 2026) and their statement names.
+  for (const [description, merchant] of [
+    ['Kmart Card number: 4835 **** **** 4715', 'KMART'],
+    ['Park360 Card number: 4835 **** **** 4715', 'PARK360'],
+    ['Google Chatg Card number: 4835 **** **** 1784', 'GOOGLE CHATG'],
+    ['To: 06-0465-0498363-00 Debit Transfer 133656', 'TO: 06-0465-0498363-00'],
+    ['From: 06-0983-0130614-03 Credit Transfer 070116', 'FROM: 06-0983-0130614-03'],
+    ['Electric Kiwi Payment 2076679231 7584361359', 'ELECTRIC KIWI PAYMENT'],
+    ['The Meadows centre', 'THE MEADOWS CENTRE'],
+    ['Card number: 4835', 'CARD NUMBER:'], // nothing left after stripping: fall back to the raw text
+  ])
+    assert.equal(akahuMerchant(description), merchant, description)
 })
