@@ -1,13 +1,18 @@
 import { BankConnections } from '@/components/bank/BankConnections'
+import type { AccountBalanceOverview } from '@/lib/queries/balances'
 import type { Account } from '@/types'
 import { AccountCard } from '@/components/accounts/AccountCard'
 import { AddAccountDialog } from '@/components/accounts/AddAccountDialog'
 
 interface AccountsContentProps {
   accounts: Account[]
+  /** Null when balances could not be loaded; the rest of the page still renders. */
+  balances: Record<string, AccountBalanceOverview> | null
+  today: string
+  now: number
 }
 
-export function AccountsContent({ accounts }: AccountsContentProps) {
+export function AccountsContent({ accounts, balances, today, now }: AccountsContentProps) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -23,7 +28,14 @@ export function AccountsContent({ accounts }: AccountsContentProps) {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {accounts.map((account) => (
-            <AccountCard key={account.id} account={account} />
+            <AccountCard
+              key={account.id}
+              account={account}
+              balances={balances?.[account.id]}
+              balancesUnavailable={balances === null}
+              today={today}
+              now={now}
+            />
           ))}
         </div>
       )}

@@ -3,7 +3,7 @@
 **Date:** 2026-12-08
 **Branch (when built):** `feature/account-balances`
 **Roadmap:** "Next enhancements" item 3, slice 0. Its parent plan is `docs/mcp-connector-plan.md`.
-**Status:** approach agreed 2026-12-08. **Blocked on step 0** (one real Akahu response checked by the owner) before building.
+**Status:** built 2026-12-08 on `feature/account-balances`. Step 0 (the real Akahu response check) moved to after deploy, because the owner had no computer access; see "What actually happened".
 
 ### Decisions (2026-12-08)
 
@@ -230,3 +230,73 @@ parser and reconciliation rule:
 `Akahu.identity()` already sets `earliestDate = access_granted_at − 730 days`, so the app assumes
 about two years of history is available. That partly answers the backfill item's open question
 about history depth. Confirm with Akahu for ANZ.
+
+---
+
+## What actually happened (2026-12-08)
+
+**Step 0 moved to after deploy.** The owner couldn't run the curl check, so the build stores
+everything needed to adjust afterwards rather than guessing:
+
+- Both `balance.current` (stored as `balance_cents`) and `balance.available` (stored as
+  `available_cents`) are kept, along with `refreshed.balance` (stored as `as_of`, falling back to
+  `refreshed.transactions`).
+- Amounts are read as dollars, like Akahu transaction amounts already are.
+- Reconciliation compares settled transactions against `current`. Any difference between
+  `available` and `current` widens that span's tolerance, so pending purchases can't produce a
+  false "gap" either way.
+- **Post-deploy check (on a phone):** after the first sync, compare Tide's balance with the ANZ
+  app. If it matches ANZ's "Available" rather than "Balance", swap which field is stored. That is
+  a one-line change in `parseBalance`.
+
+**Simpler than the plan:**
+
+- **No `household_id` column and no household-match trigger.** RLS reaches the household through
+  `accounts`, so there's nothing to keep in sync.
+- **Manual writes go through RLS policies, not `set_account_balance` / `delete_account_balance`
+  RPCs.** Policies restrict authenticated writes to `source = 'manual'`, the caller's own
+  `created_by` and active-household accounts. The server action validates the date (not in the
+  future, not before 2000) and the amount (`parseMoney`), and sets `as_of` to the end of the NZ
+  day.
+- **`source` is `akahu` | `manual` only.** Typed statement balances are manual entries with a
+  note; `statement` can be added if PDF extraction ever lands.
+- **`balanceSeries` is not built.** Nothing uses it yet; it belongs to the connector's
+  `get_account_activity`.
+- **Reconciliation lives in a "History" dialog** on each account card (shadcn Dialog), not a
+  collapsible list, because there is no shadcn Collapsible in `components/ui`. The card shows a
+  danger badge with the count of unexplained gaps.
+
+**Behaviour:**
+
+- `syncLink` records the balance from the first successful `provider.account()` read of each
+  invocation. A failure is logged with `logBankError` and doesn't change the sync result; the
+  balance is recorded even if transaction paging then fails.
+- A malformed balance (missing `current`, fractional cents, non-numeric, over 10¹¹ dollars, or no
+  usable timestamp) is dropped. `parseAccount` still returns the account, so linking and
+  transaction sync never depend on it.
+- One anchor per NZ day; Akahu wins over a manual entry on the same day.
+- Reconciliation uses all non-removed transactions (transfers included) dated after the earlier
+  anchor, up to and including the later one. Status is `ok` (exact), `small` (within $1 plus the
+  pending allowance) or `gap`.
+- Reconciliation reads `financial_snapshot`, so it covers at most the latest 1460 days of
+  anchors.
+
+**Files:**
+
+- Migration `supabase/migrations/20261208000000_account_balances.sql`.
+- `src/lib/bank/akahu.ts` (`parseBalance`, `BankAccount.balance`) and `src/lib/bank/sync.ts`
+  (`recordBalance`).
+- `src/lib/finance/balances.ts` (pure), `src/lib/queries/balances.ts`,
+  `src/lib/actions/balances.ts`.
+- UI: `src/components/accounts/{AccountBalanceSummary,SetBalanceDialog,BalanceHistoryDialog}.tsx`
+  and `balance-format.ts`; `AccountCard` and `AccountsContent` wiring; the settings page loads
+  balances and shows "Balances are unavailable" if that load fails.
+- Tests: `tests/balances.test.cjs` (reconciliation, anchors, parsing),
+  `tests/balances-database.test.cjs` (RLS, service-only bank rows, newer-only upsert), and an
+  extended worker test in `tests/bank-database.test.cjs` (the balance is recorded during a real
+  sync run).
+
+**Verification:** `pnpm test` gives 90/90. `pnpm lint` is clean. `pnpm type-check` passes once
+`next-env.d.ts` exists. `pnpm build` succeeds. The `tsconfig.json` changes from lint and build
+were reverted. The UI has not been checked in a browser here: this sandbox has no Supabase
+credentials, so the settings page can't render real data.

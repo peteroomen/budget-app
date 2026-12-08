@@ -2,8 +2,8 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20260918000000_anz_bank_sync.sql` on `feature/anz-auto-import` (production deployment not verified)
-**Last updated:** 2026-09-18
+**Migrations:** up to `20261208000000_account_balances.sql` (production status of each migration: check deploy history)
+**Last updated:** 2026-12-08
 
 ---
 
@@ -183,7 +183,7 @@ All tables have RLS enabled. Policies enforce household-level isolation via `get
 - `transactions.recurring_source`: nullable text, `manual` or `detected`. All existing flags are preserved as `manual`; newly imported rows start null.
 - `import_drafts`: internal table with UUID `id`, `user_id` (auth FK), `account_id` (account FK), `filename`, `file_type`, `bank_format`, `rows` JSONB, nullable `result` JSONB and `created_at`. RLS enabled; no client table grants or policies. Rows are cleared on successful commit; results support durable retries.
 - `stage_import(uuid,jsonb,text,text,text)`: validates account ownership and each row, creates a one-day preview and removes the caller's abandoned previews older than two days.
-- `commit_import(uuid)`: validates draft ownership and active household; locks draft/account; reconciles occurrence counts; atomically writes transactions, non-overwriting merchant memory, history and cached result.
+- `commit_import(uuid)`: validates draft ownership and active household; locks draft/account; reconciles occurrence counts on (date, amount) — description is ignored because CSV and PDF word the same transaction differently; atomically writes transactions, non-overwriting merchant memory, history and cached result.
 - `financial_snapshot(date,date)`: security-invoker/RLS JSON aggregate of the active household, categories, expense caps and all transactions in a bounded date range. One MVCC snapshot, unaffected by the PostgREST result-row limit.
 - `set_transaction_category(uuid,uuid)`: atomic manual category/merchant-memory update, deriving the merchant from the owned transaction. A null category is an explicit manual choice.
 - `apply_automatic_categories(jsonb)`: atomically applies automatic suggestions while preserving both manual merchant mappings and manual transaction categories.
@@ -238,3 +238,19 @@ No email is sent by this migration alone. See `docs/weekly-email-setup.md` for a
   once. Service-only (RLS enabled, no client policies).
 
 No push is sent by this migration alone. See `docs/push-setup.md` for activation.
+
+## Account balances
+
+- `account_balances`: UUID id; `account_id` FK (cascade delete); `as_of` timestamptz; `as_of_date`
+  (NZ date; the balance is after that day's settled transactions); `balance_cents` bigint
+  (signed, negative = owed or overdrawn); nullable `available_cents` (bank feed only);
+  `source` `akahu` | `manual`; nullable `note` (≤200 chars); nullable `created_by` (auth FK);
+  `created_at`. UNIQUE `(account_id, as_of_date, source)`. Index `(account_id, as_of_date)`.
+- RLS: household members read rows for their active household's accounts. They insert, update
+  and delete **manual** rows only, with `created_by = auth.uid()`. A trigger blocks changing a
+  row's account or source. The service role writes bank-feed rows.
+- `record_bank_balance(uuid, timestamptz, bigint, bigint)`: service-only security definer. Maps
+  a bank link to its account and upserts that NZ day's Akahu reading; an older reading never
+  replaces a newer one. It rejects timestamps more than an hour in the future.
+- Bank-feed balances are recorded only when live bank sync runs (`BANK_SYNC_ENABLED`, see
+  `docs/anz-setup.md`) or on a manual "Sync now".

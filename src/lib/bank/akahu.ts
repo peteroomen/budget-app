@@ -24,6 +24,13 @@ export interface BankAccount {
   type: 'CHECKING' | 'SAVINGS'
   active: boolean
   refreshedAt: string | null
+  balance: BankBalance | null
+}
+/** Provider balance in signed cents; negative means owed. Pending treatment is provider-defined. */
+export interface BankBalance {
+  currentCents: number
+  availableCents: number | null
+  asOf: string
 }
 export interface BankRow {
   id: string
@@ -55,6 +62,31 @@ export function bankId(v: unknown, prefix: 'acc' | 'trans' | 'user'): string {
     throw new BankError('invalid_data')
   return v
 }
+const MAX_BALANCE_CENTS = 1e13
+function balanceCents(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null
+  const cents = Math.round(v * 100)
+  if (Math.abs(v * 100 - cents) > 0.00001 || Math.abs(cents) >= MAX_BALANCE_CENTS) return null
+  return cents
+}
+/** A malformed balance is dropped, never fatal: transaction sync must not depend on it. */
+export function parseBalance(account: Record<string, unknown>): BankBalance | null {
+  try {
+    const b = object(account.balance)
+    const refreshed = account.refreshed ? object(account.refreshed) : {}
+    const stamp = refreshed.balance ?? refreshed.transactions
+    if (b.currency !== 'NZD' || !stamp) return null
+    const currentCents = balanceCents(b.current)
+    if (currentCents === null) return null
+    return {
+      currentCents,
+      availableCents: b.available === undefined ? null : balanceCents(b.available),
+      asOf: timestamp(stamp),
+    }
+  } catch {
+    return null
+  }
+}
 export function parseAccount(value: unknown): BankAccount | null {
   const a = object(value)
   const connection = object(a.connection, 'account.connection')
@@ -76,6 +108,7 @@ export function parseAccount(value: unknown): BankAccount | null {
     type: a.type as BankAccount['type'],
     active: a.status === 'ACTIVE',
     refreshedAt: refreshed ? timestamp(refreshed) : null,
+    balance: parseBalance(a),
   }
 }
 export function parseBankRow(value: unknown, accountId: string): BankRow {

@@ -2,6 +2,8 @@ export const maxDuration = 60
 
 import { createClient } from '@/lib/supabase/server'
 import { getAccounts } from '@/lib/queries/accounts'
+import { getBalanceOverview } from '@/lib/queries/balances'
+import { nzDate } from '@/lib/utils/month'
 import { getCategories } from '@/lib/queries/categories'
 import { getHouseholdSettings } from '@/lib/queries/household'
 import { getWeeklyEmailOptIn } from '@/lib/queries/email-prefs'
@@ -35,8 +37,12 @@ export default async function SettingsPage({
 
   const isAdmin = user?.app_metadata?.role === 'admin'
 
-  const [accounts, categories, household, ctx, weeklyEmailOptIn] = await Promise.all([
+  const [accounts, balances, categories, household, ctx, weeklyEmailOptIn] = await Promise.all([
     getAccounts(),
+    getBalanceOverview().catch((error: unknown) => {
+      console.error('[balances] overview:', error instanceof Error ? error.message : error)
+      return null
+    }),
     getCategories(),
     getHouseholdSettings(),
     getCurrentUserContext(),
@@ -64,7 +70,14 @@ export default async function SettingsPage({
             openCreateByDefault={openCreate}
           />
         }
-        accountsContent={<AccountsContent accounts={accounts} />}
+        accountsContent={
+          <AccountsContent
+            accounts={accounts}
+            balances={balances}
+            today={nzDate()}
+            now={Date.now()}
+          />
+        }
         categoriesContent={<CategoriesContent categories={categories} />}
         dangerContent={<DangerZoneContent />}
       />
