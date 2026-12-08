@@ -23,6 +23,10 @@ function asSettled(result: unknown): BudgetCapToolResult | undefined {
   return { status: 'error', message: typeof r.error === 'string' ? r.error : 'Not applied.' }
 }
 
+const RELOAD_NOTE =
+  'The financial data in your instructions is reloaded for every message, so it now shows the ' +
+  'new cap. Anything you said earlier about the old cap was correct at that time.'
+
 function Pending() {
   return <p className="my-2 text-body-xs text-muted-foreground">Preparing a budget change…</p>
 }
@@ -78,7 +82,7 @@ export function SetBudgetCapToolUI({ args, status, result, addResult }: Props<Se
       headline={`Set ${category.name} to ${formatCents(target)} a month`}
       detail={`${current} · caps are standing values and apply to every month`}
       confirmLabel="Set cap"
-      appliedMessage={`The user approved this change and it was saved. ${category.name} went from ${before} to a cap of ${formatCents(target)} a month.`}
+      appliedMessage={`The user approved this change and it was saved. ${category.name} went from ${before} to a cap of ${formatCents(target)} a month. ${RELOAD_NOTE}`}
       settled={settled}
       onSettled={addResult}
       apply={async () => {
@@ -117,7 +121,7 @@ export function ClearBudgetCapToolUI({
       appliedMessage={
         category.capCents === null
           ? `The user approved this change. ${category.name} had no cap, so nothing changed.`
-          : `The user approved this change and it was saved. ${category.name} went from a cap of ${formatCents(category.capCents)} to no cap.`
+          : `The user approved this change and it was saved. ${category.name} went from a cap of ${formatCents(category.capCents)} to no cap. ${RELOAD_NOTE}`
       }
       settled={settled}
       onSettled={addResult}
