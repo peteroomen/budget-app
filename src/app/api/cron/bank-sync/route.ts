@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { runBankSync } from '@/lib/bank/sync'
+import { logBankError, runBankSync } from '@/lib/bank/sync'
 import { evaluateHouseholdPush } from '@/lib/push/service'
 
 export const runtime = 'nodejs'
@@ -31,7 +31,8 @@ export async function GET(request: Request) {
       status: result.results.some((r) => r.status === 'error') ? 503 : 200,
       headers: { 'Cache-Control': 'no-store' },
     })
-  } catch {
+  } catch (error) {
+    logBankError('cron sync', error)
     return Response.json(
       { error: 'Bank sync unavailable' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } }

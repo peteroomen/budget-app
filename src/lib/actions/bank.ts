@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { Akahu, BankError, addDays } from '@/lib/bank/akahu'
 import { bankConfig } from '@/lib/bank/config'
-import { bankService, runBankSync, safeBankError } from '@/lib/bank/sync'
+import { bankService, logBankError, runBankSync, safeBankError } from '@/lib/bank/sync'
 import { isValidDate } from '@/lib/import/validation'
 import { nzDate } from '@/lib/utils/month'
 
@@ -27,7 +27,8 @@ export async function discoverBankAccounts() {
     const identity = await provider.identity()
     const accounts = await provider.accounts()
     return { ok: true as const, accounts, earliestDate: identity.earliestDate }
-  } catch {
+  } catch (error) {
+    logBankError('discover accounts', error)
     return {
       ok: false as const,
       error: 'Unable to read Akahu accounts. Check the connection and server configuration.',
@@ -65,7 +66,8 @@ export async function linkBankAccount(accountId: string, externalId: string, cut
       }
     revalidatePath('/', 'layout')
     return { error: null }
-  } catch {
+  } catch (error) {
+    logBankError('link account', error)
     return { error: 'Unable to link this account. Check its connection and import start date.' }
   }
 }
@@ -84,7 +86,8 @@ export async function setBankLinkEnabled(id: string, enabled: boolean) {
     if (error || !data) throw new BankError('unavailable')
     revalidatePath('/', 'layout')
     return { error: null }
-  } catch {
+  } catch (error) {
+    logBankError('set link enabled', error)
     return { error: 'Unable to change this connection.' }
   }
 }
@@ -99,6 +102,7 @@ export async function syncBankAccount(id: string) {
       return { error: 'Sync needs attention. Check the account status below.' }
     return { error: null, continuing: result.results.some((r) => r.status === 'continuing') }
   } catch (error) {
+    logBankError('manual sync', error)
     return { error: `Sync could not complete (${safeBankError(error)}). Please retry.` }
   }
 }
@@ -115,7 +119,8 @@ export async function suggestedCutover(accountId: string) {
     if (error) throw new BankError('unavailable')
     const next = data?.[0] ? addDays(data[0].date, 1) : nzDate()
     return { date: next > nzDate() ? nzDate() : next }
-  } catch {
+  } catch (error) {
+    logBankError('suggested cutover', error)
     return { date: nzDate() }
   }
 }

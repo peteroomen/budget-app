@@ -10,8 +10,11 @@ export type BankErrorCode =
   | 'changed'
   | 'overlap'
 export class BankError extends Error {
-  constructor(public code: BankErrorCode) {
-    super(code)
+  constructor(
+    public code: BankErrorCode,
+    detail?: string
+  ) {
+    super(detail ? `${code}: ${detail}` : code)
   }
 }
 export interface BankAccount {
@@ -32,8 +35,9 @@ export interface BankRow {
   description: string
   merchant: string
 }
-const object = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new BankError('invalid_data')
+const object = (v: unknown, field?: string): Record<string, unknown> => {
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    throw new BankError('invalid_data', field && `${field} is not an object`)
   return v as Record<string, unknown>
 }
 function timestamp(v: unknown): string {
@@ -53,16 +57,17 @@ export function bankId(v: unknown, prefix: 'acc' | 'trans' | 'user'): string {
 }
 export function parseAccount(value: unknown): BankAccount | null {
   const a = object(value)
-  const connection = object(a.connection)
+  const connection = object(a.connection, 'account.connection')
   if (connection.name !== 'ANZ' || !['CHECKING', 'SAVINGS'].includes(String(a.type))) return null
   if (
-    object(a.balance).currency !== 'NZD' ||
+    object(a.balance, 'account.balance').currency !== 'NZD' ||
     !Array.isArray(a.attributes) ||
     !a.attributes.includes('TRANSACTIONS')
   )
     return null
-  if (a.status !== 'ACTIVE' && a.status !== 'INACTIVE') throw new BankError('invalid_data')
-  if (typeof a.name !== 'string') throw new BankError('invalid_data')
+  if (a.status !== 'ACTIVE' && a.status !== 'INACTIVE')
+    throw new BankError('invalid_data', `account status ${String(a.status)}`)
+  if (typeof a.name !== 'string') throw new BankError('invalid_data', 'account name')
   const refreshed = a.refreshed ? object(a.refreshed).transactions : null
   return {
     id: bankId(a._id, 'acc'),
@@ -136,18 +141,19 @@ export class Akahu {
         redirect: 'error',
         signal: AbortSignal.timeout(8000),
       })
-    } catch {
-      throw new BankError('unavailable')
+    } catch (error) {
+      throw new BankError('unavailable', `${path} ${error instanceof Error ? error.name : 'fetch'}`)
     }
-    if ([401, 403, 404].includes(response.status)) throw new BankError('reconnect')
-    if (!response.ok) throw new BankError('unavailable')
+    if ([401, 403, 404].includes(response.status))
+      throw new BankError('reconnect', `${path} HTTP ${response.status}`)
+    if (!response.ok) throw new BankError('unavailable', `${path} HTTP ${response.status}`)
     let data: Record<string, unknown>
     try {
       data = object(await response.json())
     } catch {
-      throw new BankError('invalid_data')
+      throw new BankError('invalid_data', `${path} body is not JSON`)
     }
-    if (data.success !== true) throw new BankError('invalid_data')
+    if (data.success !== true) throw new BankError('invalid_data', `${path} success is not true`)
     return data
   }
   async identity() {
@@ -159,7 +165,7 @@ export class Akahu {
   }
   async accounts(): Promise<BankAccount[]> {
     const response = await this.request('accounts')
-    if (!Array.isArray(response.items)) throw new BankError('invalid_data')
+    if (!Array.isArray(response.items)) throw new BankError('invalid_data', 'accounts items')
     return response.items.map(parseAccount).filter((a): a is BankAccount => a !== null)
   }
   async account(id: string): Promise<BankAccount> {
