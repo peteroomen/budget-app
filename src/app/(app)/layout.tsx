@@ -82,7 +82,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </Suspense>
 
             {/* Right: Import (desktop) + Bell (mobile) */}
-            <div className="flex items-center justify-end gap-2">
+            <div className="col-start-3 flex items-center justify-end gap-2">
               <Button asChild size="sm" className="hidden md:flex">
                 <a href="/import">
                   <Upload size={15} className="mr-1.5" />
