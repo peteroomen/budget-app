@@ -18,7 +18,7 @@ import { formatCents, formatNzDay } from './balance-format'
 
 const STATUS = {
   ok: { label: 'Reconciles', variant: 'accent' },
-  small: { label: 'Within $1 / pending', variant: 'outline' },
+  small: { label: 'Within $1', variant: 'outline' },
   gap: { label: 'Unexplained', variant: 'danger' },
 } as const
 

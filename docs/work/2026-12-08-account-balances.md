@@ -10,7 +10,7 @@
 | Question                 | Decision                                                                                                                                                    |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Savings                  | **Link it to Akahu** (operator step on Settings → Bank after this ships). Its balance then records automatically, and transactions import from its cutover. |
-| Reconciliation tolerance | **$1**, plus any pending amount (`available − current`) on Akahu points.                                                                                    |
+| Reconciliation tolerance | **$1**, flat (the pending allowance was removed on 2026-12-09; see the follow-up below).                                                                    |
 | Statement anchors        | **Typed by hand** from old statements through the manual dialog. PDF extraction stays deferred.                                                             |
 | Akahu response           | **Check a real response before building** (step 0 below).                                                                                                   |
 
@@ -300,3 +300,19 @@ everything needed to adjust afterwards rather than guessing:
 `next-env.d.ts` exists. `pnpm build` succeeds. The `tsconfig.json` changes from lint and build
 were reverted. The UI has not been checked in a browser here: this sandbox has no Supabase
 credentials, so the settings page can't render real data.
+
+---
+
+## Follow-up (2026-12-09): first live sync
+
+- **Akahu's `balance.current` is ANZ's settled "Balance".** On 8 Dec 9:51 pm the feed gave
+  current −$1,730.65 and available $269.35. That's a $2,000 overdraft, so `available − current`
+  is mostly the **overdraft limit**, not pending purchases.
+- **Bug fixed:** reconciliation had widened the tolerance by `available − current`, so any span
+  touching a bank-feed balance would silently accept up to $2,000 of missing money. The
+  allowance is removed; the tolerance is a flat $1 (`fix/balance-reconcile-tolerance`).
+- **First real span:** the manual −$1,738.65 at the end of 9 Dec, with no transactions after the
+  8 Dec feed reading, now shows an $8 unexplained gap. That's a pending purchase or a typo, and it
+  resolves on the next sync.
+- The card shows the newest anchor. Akahu's balance only becomes the newest once Akahu refreshes
+  after a same-day manual entry.

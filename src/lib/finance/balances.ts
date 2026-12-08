@@ -29,8 +29,6 @@ export interface ReconcileSpan {
   transaction_count: number
   expected_cents: number
   unexplained_cents: number
-  /** Allowance from Akahu points whose available balance differs from current (pending). */
-  pending_allowance_cents: number
   status: ReconcileStatus
 }
 
@@ -61,17 +59,15 @@ export function isStale(point: BalancePoint, now: number): boolean {
   return point.source === 'akahu' && now - Date.parse(point.as_of) > AKAHU_STALE_MS
 }
 
-function pendingAllowance(p: BalancePoint): number {
-  return p.source === 'akahu' && p.available_cents !== null
-    ? Math.abs(p.available_cents - p.balance_cents)
-    : 0
-}
-
 /**
  * Between consecutive daily anchors, the balance change should equal every non-removed
  * transaction dated after the earlier anchor up to and including the later one. Transfers
  * count: a balance is real cash movement, unlike spending analysis. The caller must pass all
  * of the account's non-removed transactions within the anchors' range.
+ *
+ * Akahu's `current` is the settled balance (ANZ "Balance"), so it reconciles against settled
+ * transactions directly. `available − current` is NOT pending: it includes the overdraft
+ * limit ($2,000 on Shared Spending), so it must never widen the tolerance.
  */
 export function reconcile(
   points: BalancePoint[],
@@ -89,7 +85,6 @@ export function reconcile(
       const inSpan = txs.filter((t) => t.date > from.as_of_date && t.date <= to.as_of_date)
       const expected = from.balance_cents + inSpan.reduce((s, t) => s + t.amount_cents, 0)
       const unexplained = to.balance_cents - expected
-      const allowance = pendingAllowance(from) + pendingAllowance(to)
       spans.push({
         account_id: accountId,
         from,
@@ -97,13 +92,8 @@ export function reconcile(
         transaction_count: inSpan.length,
         expected_cents: expected,
         unexplained_cents: unexplained,
-        pending_allowance_cents: allowance,
         status:
-          unexplained === 0
-            ? 'ok'
-            : Math.abs(unexplained) <= toleranceCents + allowance
-              ? 'small'
-              : 'gap',
+          unexplained === 0 ? 'ok' : Math.abs(unexplained) <= toleranceCents ? 'small' : 'gap',
       })
     }
   }
