@@ -15,6 +15,26 @@ sync, and are deterministic (no AI). Ships **off** behind `PUSH_NOTIFICATIONS_EN
   opt-in. A send that returns 404/410 prunes that dead endpoint.
 - Content is built from the numbers only. Merchant text is shown as plain notification text.
 
+## Focus events
+
+Sent to the same subscriptions whenever push is on. They have no flag of their own and are on
+by default for both of you (there is no per-person opt-out yet). Logic:
+`src/lib/push/focus-events.ts`; the weekly figures: `src/lib/finance/focus-weekly.ts`.
+
+| Type                | When                                                                                                                             | Dedupe (`subject_key` / `period_key`)          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `focus_after_spend` | A bank-feed purchase (not a statement import) lands in a focus category, dated this month and in the last 7 days                 | category id / NZ date sent                     |
+| `focus_weekly`      | Sunday from 4pm Auckland time: last week vs the guide, top-ups or purchases, and this week's guide                               | `household` / ISO week                         |
+| `focus_pace`        | More than 15% over pace to "data through". Never while the data is more than 3 days old                                          | category id / ISO week                         |
+| `focus_win`         | Last month closed under target (with the step-down suggestion after a second month under), or the saved total passes a milestone | category id / month; `saved` / milestone cents |
+
+- Wins and milestones wait until data runs 3 days past the month end, and never use a month
+  with incomplete coverage. Only the highest new milestone is pushed; lower ones are recorded.
+- `focus_weekly` runs from its own cron, `/api/cron/focus-weekly`, at 04:00 UTC on Sundays
+  (`vercel.json`). That is 5pm in summer (NZDT) and 4pm in winter (NZST); Hobby crons can fire
+  any time in that hour. It uses `CRON_SECRET` like the other crons. The other focus events
+  are evaluated with the existing ones after the bank-sync cron and after an import.
+
 ## Activation steps (all performed by Peter)
 
 1. Generate a VAPID key pair:
