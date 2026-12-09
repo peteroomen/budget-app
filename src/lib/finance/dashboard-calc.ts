@@ -1,5 +1,6 @@
 import type { FinancialSnapshot } from '@/lib/queries/financial-snapshot'
 import { expenseCents, incomeCents } from '@/lib/finance/amounts'
+import { brandOf } from '@/lib/finance/merchant-brand'
 
 export interface CategorySpend {
   category_id: string | null
@@ -9,6 +10,7 @@ export interface CategorySpend {
 }
 
 export interface MerchantSpend {
+  /** Display brand: truncated names for one store are grouped (see brandOf). */
   merchant: string
   spend_cents: number
 }
@@ -83,12 +85,13 @@ export function dashboardFromSnapshot(
     }))
     .sort((a, b) => b.spend_cents - a.spend_cents)
 
-  // Top 5 merchants by spend (expenses only; transfers excluded)
+  // Top 5 merchants by spend (expenses only; transfers excluded), grouped by
+  // display brand so truncated names for one store add up together.
   const merchantMap = new Map<string, number>()
   for (const t of transactions) {
     const spend = expenseCents(t.amount_cents, t.category?.type)
     if (spend === 0) continue
-    const key = t.merchant_name ?? t.description
+    const key = brandOf(t.merchant_name ?? t.description)
     merchantMap.set(key, (merchantMap.get(key) ?? 0) + spend)
   }
 
