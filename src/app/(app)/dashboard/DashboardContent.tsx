@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
 import { getDashboardData } from '@/lib/queries/dashboard'
 import { getFixedCostsSummary } from '@/lib/queries/recurring'
 import { formatMonthLabel } from '@/lib/utils/month'
@@ -8,6 +9,8 @@ import { NetCard } from '@/components/dashboard/NetCard'
 import { SpendByCategoryChart } from '@/components/dashboard/SpendByCategoryChart'
 import { TopMerchantsTable } from '@/components/dashboard/TopMerchantsTable'
 import { FixedCostsCard } from '@/components/dashboard/FixedCostsCard'
+import { FocusSection } from '@/components/dashboard/focus/FocusSection'
+import { FocusSectionSkeleton } from '@/components/dashboard/focus/FocusSectionSkeleton'
 
 export async function DashboardContent({ month }: { month: string }) {
   const [data, fixedCosts] = await Promise.all([
@@ -31,6 +34,10 @@ export async function DashboardContent({ month }: { month: string }) {
           to get started.
         </div>
       )}
+
+      <Suspense fallback={<FocusSectionSkeleton />}>
+        <FocusSection month={month} />
+      </Suspense>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <IncomeVsExpectedCard

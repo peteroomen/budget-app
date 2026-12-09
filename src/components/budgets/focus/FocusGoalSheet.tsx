@@ -22,10 +22,13 @@ interface FocusGoalSheetProps {
   activeCount: number
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Prefills the target form, e.g. from the dashboard's step-down suggestion. */
+  initialTargetCents?: number
 }
 
 export function FocusGoalSheet(props: FocusGoalSheetProps) {
-  const { categoryId, categoryName, goal, activeCount, open, onOpenChange } = props
+  const { categoryId, categoryName, goal, activeCount, open, onOpenChange, initialTargetCents } =
+    props
   const [preview, setPreview] = useState<FocusGoalPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,7 +63,7 @@ export function FocusGoalSheet(props: FocusGoalSheetProps) {
           </SheetDescription>
         </SheetHeader>
         {goal ? (
-          <FocusTargetForm goal={goal} onDone={close} />
+          <FocusTargetForm goal={goal} initialTargetCents={initialTargetCents} onDone={close} />
         ) : error ? (
           <p className="text-sm text-destructive">{error}</p>
         ) : preview ? (
