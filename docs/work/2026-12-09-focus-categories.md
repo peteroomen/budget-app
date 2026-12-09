@@ -11,11 +11,11 @@ A 12-month review (Nov 2025 – Nov 2026, Oct 2026 excluded as partial) found th
 saves roughly nothing over a year. About $21.6k went out to savings and about $21.8k came back.
 Three categories carry most of the gap:
 
-| Category           | 12-month avg / month | Recent                          | Benchmark                                                        |
-| ------------------ | -------------------- | ------------------------------- | ---------------------------------------------------------------- |
-| Groceries          | $2,495               | $3,340 (Aug, Sep, Nov)          | HES 2023, 5+ people: $475.70/wk for _all_ food, ~$515/wk in 2026 |
-| Dining & Takeaways | $905                 | about 24 small purchases/month  | HES 2023 all-household restaurant + ready-to-eat: $85.50/wk      |
-| Shopping           | $2,145               | ~$840 everyday + big one-offs   | —                                                                |
+| Category           | 12-month avg / month | Recent                         | Benchmark                                                        |
+| ------------------ | -------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Groceries          | $2,495               | $3,340 (Aug, Sep, Nov)         | HES 2023, 5+ people: $475.70/wk for _all_ food, ~$515/wk in 2026 |
+| Dining & Takeaways | $905                 | about 24 small purchases/month | HES 2023 all-household restaurant + ready-to-eat: $85.50/wk      |
+| Shopping           | $2,145               | ~$840 everyday + big one-offs  | —                                                                |
 
 Caps alone don't change behaviour: a cap is just one more bar on the Budgets page among 16.
 The goal here is a small set of categories the household has **chosen to cut back on**, with
@@ -121,3 +121,10 @@ Focus numbers are only motivating if they're right. Before slice 2 is used:
 - Gamification beyond streaks and milestones (points, badges, leaderboards).
 - Per-person spending attribution (needs card-to-person mapping).
 - Any AI-generated notification content.
+
+## Detailed build plan
+
+All slices are planned in detail, and reordered, in `docs/work/2026-12-09-focus-dashboard.md`.
+That plan stores the target on the goal (versioned), so the dashboard no longer depends on
+cap history, and adds a rolling 4-week view, left to spend per week, a trend detail sheet, a
+big-shop vs top-up breakdown and a post-purchase nudge.
