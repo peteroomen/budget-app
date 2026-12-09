@@ -408,4 +408,8 @@ baseline is frozen at creation:
    rolling line on the trend chart, to absorb payday shops.
 8. **Live bank feed:** confirmed 2026-12-09. Focus notifications need no extra flag.
 9. **Dining & Takeaways** is the third goal.
-10. **Build:** one agent and one branch per PR, with the branch names in the build order.
+10. **Note from the PR 1 build:** as of 9 Dec the last 6 complete months are May–Sep plus
+    Nov, so the default targets come out at $2,700 (Groceries, baseline about $3,190),
+    $1,100 (Shopping, about $1,411) and $700 (Dining & Takeaways, about $860). Enter $2,600
+    and $1,000 in the start sheet to use the agreed targets.
+11. **Build:** one agent and one branch per PR, with the branch names in the build order.
