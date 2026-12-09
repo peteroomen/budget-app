@@ -2,8 +2,8 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20261208000001_mcp_read_only.sql` (production status of each migration: check deploy history)
-**Last updated:** 2026-12-08
+**Migrations:** up to `20261209000001_focus_goals.sql` (production status of each migration: check deploy history)
+**Last updated:** 2026-12-09
 
 ---
 
@@ -273,3 +273,41 @@ No push is sent by this migration alone. See `docs/push-setup.md` for activation
 - `archived_budget_caps(text)`: stable security definer. Returns `(category_id, amount_cents)`
   from `archive.budgets_monthly` for the active household and a `YYYY-MM` month. `archive`
   stays unexposed.
+
+## Focus goals
+
+`20261209000001_focus_goals.sql`. See ADR 011.
+
+### focus_goals
+
+| Column          | Type        | Notes                                                                     |
+| --------------- | ----------- | ------------------------------------------------------------------------- |
+| id              | uuid (PK)   | Default gen_random_uuid()                                                 |
+| household_id    | uuid        | FK → households(id), cascade delete, not null                             |
+| category_id     | uuid        | FK → categories(id), cascade delete, not null. Expense category (trigger) |
+| baseline_cents  | integer     | Not null, > 0. "Old normal", snapshotted when the goal starts             |
+| baseline_months | text[]      | Not null, default `{}`. `YYYY-MM` months the median used; empty = manual  |
+| target_cents    | integer     | Not null, > 0                                                             |
+| style           | text        | Not null. CHECK in ('lumpy', 'one_off')                                   |
+| started_on      | date        | Not null. Pacific/Auckland date; may be in the future                     |
+| ended_on        | date        | Nullable. Null = active. CHECK ended_on >= started_on                     |
+| created_by      | uuid        | FK → auth.users(id), not null                                             |
+| created_at      | timestamptz | Default now()                                                             |
+
+- A row covers the half-open range `[started_on, ended_on)`. A month is judged by the row
+  that started last among those active on any day of it (`goalsForMonth`).
+- Partial unique index `focus_goals_one_active` on `(household_id, category_id) where ended_on
+is null`: one active goal per category. Index `(household_id, started_on)`.
+- RLS: household members of the active household select, insert (`created_by = auth.uid()`)
+  and update. No delete policy or grant; ending a goal sets `ended_on`. Clients have no
+  TRUNCATE grant.
+- `focus_goal_category` trigger (`check_focus_goal_category()`, security definer): the
+  category must be an expense category of the goal's household.
+- `focus_goal_history` trigger (`protect_focus_goal_history()`): an ended row never changes;
+  household, category, creator, start, baseline, months, style and created_at never change;
+  a started row's target changes only through `update_focus_target`.
+- `update_focus_target(uuid, integer)`: security invoker. Ends the active row today
+  (Pacific/Auckland) and inserts its successor with the same baseline and style from today,
+  in one transaction. A goal that has not started yet is updated in place. Execute granted
+  to authenticated.
+- `oauth_read_only` and `oauth_read_only_truncate` triggers (ADR 010).

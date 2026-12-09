@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Target, TrendingUp, Wallet, AlertTriangle, Settings } from 'lucide-react'
 import { getBudgetsWithActuals } from '@/lib/queries/budgets'
 import { getDashboardData } from '@/lib/queries/dashboard'
+import { getActiveFocusGoals } from '@/lib/queries/focus'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { BudgetList } from '@/components/budgets/BudgetList'
@@ -29,9 +30,10 @@ export default async function BudgetsPage({ searchParams }: BudgetsPageProps) {
   const month =
     typeof params.month === 'string' && isValidMonth(params.month) ? params.month : currentMonth()
 
-  const [dashboard, items] = await Promise.all([
+  const [dashboard, items, focusGoals] = await Promise.all([
     getDashboardData(month),
     getBudgetsWithActuals(month),
+    getActiveFocusGoals(),
   ])
 
   // KPI totals
@@ -142,7 +144,7 @@ export default async function BudgetsPage({ searchParams }: BudgetsPageProps) {
           </Button>
         </div>
       ) : (
-        <BudgetList items={items} month={month} />
+        <BudgetList items={items} month={month} focusGoals={focusGoals} />
       )}
     </div>
   )

@@ -1,6 +1,7 @@
 import { isValidDate } from '@/lib/import/validation'
 import { addDays } from '@/lib/bank/akahu'
-import { isValidMonth, monthDateRange, nextMonth, nzDate } from '@/lib/utils/month'
+import { isValidMonth, monthDateRange, nzDate } from '@/lib/utils/month'
+import { median, monthsIn, type Period } from '@/lib/finance/months'
 
 export class ToolError extends Error {
   constructor(
@@ -18,10 +19,7 @@ export function money(cents: number): string {
   return nzd.format(cents / 100)
 }
 
-export interface Period {
-  from: string
-  to: string
-}
+export type { Period } from '@/lib/finance/months'
 
 /** Calendar days between two ISO dates, inclusive. */
 export function daysInclusive(from: string, to: string): number {
@@ -52,13 +50,6 @@ export function resolvePeriod(
   return { from, to }
 }
 
-/** YYYY-MM months touching the period, oldest first. */
-export function monthsIn(period: Period): string[] {
-  const months: string[] = []
-  for (let m = period.from.slice(0, 7); m <= period.to.slice(0, 7); m = nextMonth(m)) months.push(m)
-  return months
-}
-
 export function monthsBack(month: string, count: number): string {
   let m = month
   for (let i = 0; i < count; i++) {
@@ -72,11 +63,4 @@ export function defaultPeriod(months: number, today = nzDate()): Period {
   return { from: `${monthsBack(today.slice(0, 7), months - 1)}-01`, to: today }
 }
 
-export function median(values: number[]): number | null {
-  if (!values.length) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
-}
-
-export { addDays }
+export { addDays, median, monthsIn }
