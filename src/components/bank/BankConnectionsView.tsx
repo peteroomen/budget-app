@@ -25,8 +25,8 @@ export function BankConnectionsView({
           ANZ automatic imports
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Connect through Akahu. Settled transactions only; pending purchases arrive after they
-          clear.
+          Tide gets ANZ transactions through Akahu every morning. Only cleared transactions come
+          through; card purchases appear after they clear at ANZ.
         </p>
       </div>
       {error ? (
@@ -38,8 +38,8 @@ export function BankConnectionsView({
         <>
           {!scheduled && (
             <p className="text-sm text-muted-foreground">
-              Daily imports are disabled. Once setup is configured, you can link accounts and run a
-              manual sync before enabling the daily schedule.
+              Daily imports are off. You can link accounts and select Sync now. Turn on daily
+              imports after the first import matches your statement.
             </p>
           )}
           {links.map((link) => (
@@ -68,8 +68,8 @@ export function BankConnectionsView({
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Akahu refreshes daily. Sync reads its latest available data; it does not refresh your bank.
-        CSV and PDF imports remain available.
+        Akahu checks ANZ about once a day. Sync now gets what Akahu already has; it does not make
+        Akahu check ANZ again. You can still import CSV and PDF statements.
       </p>
       <a
         href="https://my.akahu.nz"

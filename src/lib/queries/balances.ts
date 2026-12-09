@@ -6,6 +6,7 @@ import {
   type BalancePoint,
   type ReconcileSpan,
 } from '@/lib/finance/balances'
+import { nzDate } from '@/lib/utils/month'
 import { getFinancialSnapshot } from './financial-snapshot'
 import { readAll } from './all-rows'
 
@@ -42,6 +43,7 @@ export async function getBalanceOverview(): Promise<Record<string, AccountBalanc
   const windowStart = [dates[0]!, addDays(last, -MAX_RANGE_DAYS)].sort()[1]!
   const anchors = points.filter((p) => p.as_of_date >= windowStart)
   const { transactions } = await getFinancialSnapshot(windowStart, last)
-  for (const span of reconcile(anchors, transactions)) result[span.account_id]?.spans.push(span)
+  for (const span of reconcile(anchors, transactions, undefined, nzDate()))
+    result[span.account_id]?.spans.push(span)
   return result
 }

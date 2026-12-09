@@ -3,6 +3,7 @@ import type { AccountBalanceOverview } from '@/lib/queries/balances'
 import type { Account } from '@/types'
 import { AccountCard } from '@/components/accounts/AccountCard'
 import { AddAccountDialog } from '@/components/accounts/AddAccountDialog'
+import { DataHealth } from './DataHealth'
 
 interface AccountsContentProps {
   accounts: Account[]
@@ -18,7 +19,9 @@ export function AccountsContent({ accounts, balances, today, now }: AccountsCont
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold">Linked accounts</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Your linked bank accounts.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Your bank accounts and their latest balances.
+          </p>
         </div>
         <AddAccountDialog />
       </div>
@@ -39,6 +42,7 @@ export function AccountsContent({ accounts, balances, today, now }: AccountsCont
           ))}
         </div>
       )}
+      {accounts.length > 0 && <DataHealth accounts={accounts} balances={balances} today={today} />}
       <BankConnections accounts={accounts} />
     </div>
   )

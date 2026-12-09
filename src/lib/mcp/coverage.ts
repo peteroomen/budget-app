@@ -71,7 +71,11 @@ export async function coverageFor(
       )
   }
   const inPeriod = balances.filter((b) => b.as_of_date >= period.from && b.as_of_date <= period.to)
-  for (const span of reconcile(inPeriod, snapshot.transactions)) {
+  for (const span of reconcile(inPeriod, snapshot.transactions, undefined, today)) {
+    if (span.status === 'waiting')
+      notes.push(
+        `Balance on ${span.to.as_of_date} is newer than the imported transactions; the latest bank transactions have probably not arrived yet.`
+      )
     if (span.status !== 'gap') continue
     const name = accounts.find((a) => a.id === span.account_id)?.name ?? 'An account'
     warnings.push(
