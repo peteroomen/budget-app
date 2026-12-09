@@ -66,6 +66,20 @@ test('available minus current (overdraft limit) never hides a gap', () => {
   assert.equal('pending_allowance_cents' in spans[0], false)
 })
 
+test('a recent span past the newest transaction waits for the feed instead of a gap', () => {
+  // Real data, 8–9 Dec 2026: the 9 Dec feed balance includes money whose transactions arrive
+  // a day later, so the span showed $1,509.18 unexplained with 0 transactions.
+  const points = [point('2026-12-08', -173065, 'akahu'), point('2026-12-09', -22147, 'akahu')]
+  const txs = [tx('2026-12-08', -4250)]
+  assert.equal(reconcile(points, txs, undefined, '2026-12-10')[0].status, 'waiting')
+  assert.equal(reconcile(points, txs)[0].status, 'gap')
+  // Once the feed has transactions for the end date, a remaining difference is a real gap.
+  const arrived = [...txs, tx('2026-12-09', 100000)]
+  assert.equal(reconcile(points, arrived, undefined, '2026-12-10')[0].status, 'gap')
+  // An old span never waits.
+  assert.equal(reconcile(points, txs, undefined, '2026-12-20')[0].status, 'gap')
+})
+
 test('one anchor per day prefers the bank feed; latest and staleness', () => {
   const manual = point('2026-12-08', 1)
   const bank = point('2026-12-08', 2, 'akahu')
