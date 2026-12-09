@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { FinancialSnapshot } from '@/lib/queries/financial-snapshot'
+import type { Account, FocusGoal } from '@/types'
 import type { RecordSendEntry, WeeklyEmailRepo, WeeklyRecipient } from './send'
 
 const KIND = 'weekly'
@@ -76,6 +77,24 @@ export function weeklyEmailRepo(db: SupabaseClient): WeeklyEmailRepo {
           }
         })
         .filter((r) => r.token.length > 0)
+    },
+
+    async focus(householdId) {
+      const [goals, accounts] = await Promise.all([
+        db
+          .from('focus_goals')
+          .select('*')
+          .eq('household_id', householdId)
+          .order('started_on', { ascending: true })
+          .order('created_at', { ascending: true }),
+        db.from('accounts').select('*').eq('household_id', householdId),
+      ])
+      if (goals.error) throw new Error(goals.error.message)
+      if (accounts.error) throw new Error(accounts.error.message)
+      return {
+        goals: (goals.data ?? []) as FocusGoal[],
+        accounts: (accounts.data ?? []) as Account[],
+      }
     },
 
     async recordSend(entry: RecordSendEntry) {

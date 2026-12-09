@@ -109,7 +109,9 @@ test('a transfer never counts as spend or income', () => {
   const snap = snapshot({
     categories: [{ id: 'c4', type: 'transfer', name: 'Savings', color: '#444' }],
     budgets: [],
-    transactions: [tx({ amount_cents: -100000, category_id: 'c4', type: 'transfer', name: 'Savings' })],
+    transactions: [
+      tx({ amount_cents: -100000, category_id: 'c4', type: 'transfer', name: 'Savings' }),
+    ],
     bankLinks: [],
   })
   const d = buildWeeklyDigest(snap, MONDAY)
@@ -193,7 +195,12 @@ test('opt-out and missing email are not emailed', async () => {
     ],
   })
   const s1 = sender()
-  const o1 = await runWeeklyEmails({ repo: optedOut, send: s1, appUrl: 'https://app.test', now: MONDAY })
+  const o1 = await runWeeklyEmails({
+    repo: optedOut,
+    send: s1,
+    appUrl: 'https://app.test',
+    now: MONDAY,
+  })
   assert.equal(o1.households[0].status, 'no_recipients')
   assert.equal(s1.sent.length, 0)
 
@@ -203,7 +210,12 @@ test('opt-out and missing email are not emailed', async () => {
     ],
   })
   const s2 = sender()
-  const o2 = await runWeeklyEmails({ repo: noEmail, send: s2, appUrl: 'https://app.test', now: MONDAY })
+  const o2 = await runWeeklyEmails({
+    repo: noEmail,
+    send: s2,
+    appUrl: 'https://app.test',
+    now: MONDAY,
+  })
   assert.equal(o2.households[0].status, 'no_recipients')
   assert.equal(s2.sent.length, 0)
 })
@@ -253,8 +265,20 @@ test('the first Monday of a month recaps the whole previous month', () => {
 
   const snap = snapshot({
     transactions: [
-      tx({ amount_cents: -25000, category_id: 'c1', type: 'expense', name: 'Groceries', date: '2026-11-20' }),
-      tx({ amount_cents: -9000, category_id: 'c2', type: 'expense', name: 'Dining', date: '2026-12-03' }),
+      tx({
+        amount_cents: -25000,
+        category_id: 'c1',
+        type: 'expense',
+        name: 'Groceries',
+        date: '2026-11-20',
+      }),
+      tx({
+        amount_cents: -9000,
+        category_id: 'c2',
+        type: 'expense',
+        name: 'Dining',
+        date: '2026-12-03',
+      }),
     ],
   })
   const d = buildWeeklyDigest(snap, FIRST_MONDAY)
@@ -262,7 +286,10 @@ test('the first Monday of a month recaps the whole previous month', () => {
   assert.equal(d.recap, true)
   assert.equal(d.status, 'closed')
   assert.equal(d.spend_cents, 25000)
-  assert.deepEqual(d.overCategories.map((c) => c.name), ['Groceries'])
+  assert.deepEqual(
+    d.overCategories.map((c) => c.name),
+    ['Groceries']
+  )
 
   const email = renderWeeklyEmail(d, {
     recipientName: null,
@@ -274,7 +301,10 @@ test('the first Monday of a month recaps the whole previous month', () => {
 
   const mid = buildWeeklyDigest(snapshot(), MONDAY)
   assert.equal(mid.recap, false)
-  assert.match(renderWeeklyEmail(mid, { recipientName: null, unsubscribeUrl: 'u', appUrl: 'a' }).subject, /^Tide weekly update/)
+  assert.match(
+    renderWeeklyEmail(mid, { recipientName: null, unsubscribeUrl: 'u', appUrl: 'a' }).subject,
+    /^Tide weekly update/
+  )
 })
 
 test('a recap send loads the recap month and the month before it', async () => {
@@ -297,4 +327,109 @@ test('every send carries one-click List-Unsubscribe headers', async () => {
     '<https://app.test/api/email/unsubscribe?token=tok-1>'
   )
   assert.equal(s.sent[0].headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
+})
+
+// ---- Focus block ----
+
+const focusGoal = {
+  id: 'g1',
+  household_id: 'h1',
+  category_id: 'c1',
+  baseline_cents: 300000,
+  baseline_months: [],
+  target_cents: 310000,
+  style: 'lumpy',
+  started_on: '2026-12-01',
+  ended_on: null,
+  created_by: 'u1',
+  created_at: '2026-12-01T00:00:00Z',
+}
+const focusAccounts = [{ id: 'a1', name: 'Spending', type: 'spending' }]
+
+function focusSnapshot() {
+  const groc = (amount_cents, date) =>
+    tx({ amount_cents, category_id: 'c1', type: 'expense', name: 'Groceries', date })
+  return snapshot({
+    transactions: [
+      groc(-25000, '2026-12-07'),
+      groc(-6000, '2026-12-10'),
+      tx({
+        amount_cents: -2000,
+        category_id: 'c2',
+        type: 'expense',
+        name: 'Dining',
+        date: '2026-12-13',
+      }),
+    ],
+  })
+}
+
+test('the email Focus block shows the same numbers as the focus_weekly push', async () => {
+  const s = sender()
+  const r = repo({
+    snapshot: async () => focusSnapshot(),
+    focus: async () => ({ goals: [focusGoal], accounts: focusAccounts }),
+  })
+  await runWeeklyEmails({ repo: r, send: s, appUrl: 'https://app.test', now: MONDAY })
+  const { text, html } = s.sent[0]
+
+  const { classifyFocusEvents } = require('../src/lib/push/focus-events.ts')
+  const [push] = classifyFocusEvents({
+    goals: [focusGoal],
+    accounts: focusAccounts,
+    snapshot: focusSnapshot(),
+    from: '2026-12-01',
+    newBankTransactionIds: [],
+    now: new Date('2026-12-13T04:30:00Z'), // Sunday 13 Dec, 5:30pm NZDT
+  }).filter((e) => e.type === 'focus_weekly')
+  // Groceries week 7–13 Dec: $310 (1 big shop, 1 top-up) of $700. Next: ($3,100 − $310) × 7 / 18.
+  assert.equal(push.body, 'Groceries: $310 of $700, 1 big shop, 1 top-up. This week: $1,085.')
+  assert.ok(text.includes(`Focus, last week:\n- ${push.body}`))
+  assert.ok(html.includes('<strong>Focus, last week</strong><br/>Groceries: $310 of $700'))
+})
+
+test('no Focus block without goals, or when focus data fails to load', async () => {
+  const failing = async () => {
+    throw new Error('focus unavailable')
+  }
+  for (const focus of [async () => ({ goals: [], accounts: focusAccounts }), failing]) {
+    const s = sender()
+    await runWeeklyEmails({
+      repo: repo({ focus }),
+      send: s,
+      appUrl: 'https://app.test',
+      now: MONDAY,
+    })
+    assert.equal(s.sent.length, 1)
+    assert.ok(!s.sent[0].text.includes('Focus'))
+    assert.ok(!s.sent[0].html.includes('Focus'))
+  }
+})
+
+test('the Focus block escapes category names in HTML', () => {
+  const row = {
+    category_id: 'c1',
+    name: '<b>Food</b>',
+    style: 'one_off',
+    from: '2026-12-07',
+    to: '2026-12-13',
+    spent_cents: 1000,
+    guide_cents: 2000,
+    purchases: 1,
+    top_ups: null,
+    big_shops: null,
+    next_guide_cents: 2000,
+    next_over_cents: 0,
+  }
+  const d = buildWeeklyDigest(snapshot(), MONDAY, {
+    week_key: '2026-W50',
+    from: '2026-12-07',
+    to: '2026-12-13',
+    through: '2026-12-13',
+    partial: false,
+    rows: [row],
+  })
+  const email = renderWeeklyEmail(d, { recipientName: null, unsubscribeUrl: 'u', appUrl: 'a' })
+  assert.ok(email.html.includes('&lt;b&gt;Food&lt;/b&gt;: $10 of $20, 1 purchase. This week: $20.'))
+  assert.ok(email.text.includes('- <b>Food</b>: $10 of $20, 1 purchase. This week: $20.'))
 })

@@ -1,9 +1,14 @@
 import { bankContext } from '@/lib/bank/status'
+import { formatFocusContext, type ChatFocus } from '@/lib/ai/focus-context'
+import { activeFocusGoals } from '@/lib/finance/focus-goals'
+import { getFocusGoals } from './focus'
+import { getFocusSection } from './focus-dashboard'
 import { getFinancialSnapshot } from './financial-snapshot'
 import { expenseCents } from '@/lib/finance/amounts'
 import { capTargets, type BudgetCapTarget } from '@/lib/queries/budgets'
 import {
   currentMonth,
+  nzDate,
   prevMonth,
   monthDateRange,
   formatMonthLabel,
@@ -42,6 +47,26 @@ export interface ChatContext {
    * and a name-resolved category is never trusted from the model.
    */
   budgetCategories: BudgetCapTarget[]
+  /** Active focus goals for the current month; null when there are none. */
+  focus: ChatFocus | null
+}
+
+/**
+ * The dashboard's focus view for the current month, for active goals only. A failure is
+ * reported in the context ("could not be loaded") rather than failing the whole chat.
+ */
+async function chatFocus(month: string): Promise<ChatFocus | null> {
+  if (month !== currentMonth()) return null
+  try {
+    const goals = await getFocusGoals()
+    if (!activeFocusGoals(goals).length) return null
+    const { data, error } = await getFocusSection(month)
+    if (error !== null || data === null) return { error: error ?? 'unavailable' }
+    return data.kind === 'current' ? { view: data, goals } : null
+  } catch (err) {
+    console.error('[chat] focus goals:', err instanceof Error ? err.message : err)
+    return { error: 'unavailable' }
+  }
 }
 
 function centsToNZD(cents: number): string {
@@ -59,10 +84,10 @@ export async function getChatContext(month: string): Promise<ChatContext | null>
     prevMonth(prevMonth(month)),
     prevMonth(month),
   ]
-  const { transactions, categories, budgets, household, bankLinks } = await getFinancialSnapshot(
-    firstDayOfMonth(trendMonths[0]!),
-    dateTo
-  )
+  const [{ transactions, categories, budgets, household, bankLinks }, focus] = await Promise.all([
+    getFinancialSnapshot(firstDayOfMonth(trendMonths[0]!), dateTo),
+    chatFocus(month),
+  ])
   const householdName = household.name
   const expectedIncomeCents = household.expected_monthly_income_cents
   const rawTx = transactions.filter((t) => t.date >= dateFrom)
@@ -161,6 +186,7 @@ export async function getChatContext(month: string): Promise<ChatContext | null>
     recurring,
     // Same snapshot as the figures above, so the id list and caps agree with them.
     budgetCategories: capTargets(categories, budgets),
+    focus,
   }
 }
 
@@ -290,6 +316,8 @@ export function formatChatContext(ctx: ChatContext): string {
   }
 
   lines.push('')
+
+  lines.push(...formatFocusContext(ctx.focus, nzDate()))
 
   // Category ids for the budget-cap write tools. Ids are the only thing the tools accept —
   // they must be copied verbatim from here, never guessed from a name.

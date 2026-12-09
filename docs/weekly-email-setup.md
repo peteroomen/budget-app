@@ -21,6 +21,11 @@ Like the ANZ feed, the digest ships **off**. It stays off until the steps below 
   carries a tokenised unsubscribe link (`/api/email/unsubscribe?token=…`) and RFC 8058
   `List-Unsubscribe` one-click headers. A GET of the link only shows a confirm button,
   because mail scanners open links. The POST turns the member's opt-in off with no login.
+- With active focus goals, a **Focus** block recaps last week (Monday to Sunday) per focus
+  category against the weekly guide, with top-ups or purchases, and gives this week's guide.
+  It uses the same calculation as the Sunday `focus_weekly` push
+  (`src/lib/finance/focus-weekly.ts`). If focus data can't be read, the block is left out and
+  the email still sends.
 
 ## Activation steps (all performed by Peter)
 

@@ -1,7 +1,11 @@
 import { bankContext } from '@/lib/bank/status'
 import { expenseCents, incomeCents } from '@/lib/finance/amounts'
-import { monthDateRange, formatMonthLabel, prevMonth, monthStatus } from '@/lib/utils/month'
+import { focusMonthResults, type FocusMonthResult } from '@/lib/finance/focus-results'
+import { accountMonths, unreliableMonths } from '@/lib/finance/month-coverage'
+import { addMonths } from '@/lib/finance/months'
+import { monthDateRange, formatMonthLabel, prevMonth, monthStatus, nzDate } from '@/lib/utils/month'
 import type { FinancialSnapshot } from '@/lib/queries/financial-snapshot'
+import type { Account, FocusGoal } from '@/types'
 
 export interface CategorySummaryRow {
   name: string
@@ -38,6 +42,43 @@ export interface SummaryContext {
   priorMonthCategories: CategorySummaryRow[] | null
   hasBudgets: boolean
   hasTransactions: boolean
+  /** Each focus goal that judged the month, with its result. Empty without goals. */
+  focusGoals: FocusMonthResult[]
+}
+
+/** Months before the recap month read to judge whether it is complete for focus goals. */
+export const SUMMARY_FOCUS_LOOKBACK_MONTHS = 6
+
+/** Goal rows and accounts for the recap's focus results (omit for no focus section). */
+export interface SummaryFocusInput {
+  goals: FocusGoal[]
+  accounts: Account[]
+}
+
+function summaryFocus(
+  snapshot: FinancialSnapshot,
+  month: string,
+  now: Date | undefined,
+  focus: SummaryFocusInput | undefined
+): FocusMonthResult[] {
+  if (!focus?.goals.length) return []
+  const today = nzDate(now)
+  const { dateFrom, dateTo } = monthDateRange(month)
+  // The dashboard's rule: closed, with data, and no account missing or partial. Partial
+  // statements show against earlier months, so the snapshot should reach back this far.
+  const from = `${addMonths(month, -SUMMARY_FOCUS_LOOKBACK_MONTHS)}-01`
+  const unreliable = unreliableMonths(
+    accountMonths(focus.accounts, snapshot, { from, to: dateTo }, today)
+  )
+  const hasData = snapshot.transactions.some((t) => t.date >= dateFrom && t.date <= dateTo)
+  return focusMonthResults({
+    goals: focus.goals,
+    categories: snapshot.categories,
+    transactions: snapshot.transactions,
+    month,
+    today,
+    complete: month < today.slice(0, 7) && hasData && !unreliable.has(month),
+  })
 }
 
 /**
@@ -47,7 +88,8 @@ export interface SummaryContext {
 export function summaryFromSnapshot(
   snapshot: FinancialSnapshot,
   month: string,
-  now?: Date
+  now?: Date,
+  focus?: SummaryFocusInput
 ): SummaryContext {
   const { dateFrom, dateTo } = monthDateRange(month)
   const prior = prevMonth(month)
@@ -84,6 +126,7 @@ export function summaryFromSnapshot(
       priorMonthCategories: null,
       hasBudgets: budgets.length > 0,
       hasTransactions: false,
+      focusGoals: summaryFocus(snapshot, month, now, focus),
     }
   }
 
@@ -201,6 +244,7 @@ export function summaryFromSnapshot(
     priorMonthCategories,
     hasBudgets: budgets.length > 0,
     hasTransactions: true,
+    focusGoals: summaryFocus(snapshot, month, now, focus),
   }
 }
 
@@ -318,6 +362,8 @@ export function buildSummaryPrompt(ctx: SummaryContext, now?: Date): string {
     }
   }
 
+  lines.push(...focusPromptLines(ctx.focusGoals, fmt))
+
   lines.push(
     '',
     'Return ONLY a JSON object (no markdown fences, no other text) with exactly this structure:',
@@ -327,9 +373,32 @@ export function buildSummaryPrompt(ctx: SummaryContext, now?: Date): string {
     '  "overBudgetCategories": [{ "category": "Name", "note": "1 sentence" }],',
     '  "biggestMerchantNote": "1 sentence about the top merchant or null",',
     '  "vsLastMonthNote": "1-2 sentences comparing to prior month or null if no prior data",',
-    '  "notablePatterns": ["2-3 short observations"]',
+    '  "notablePatterns": ["2-3 short observations"],',
+    `  "focusNote": ${ctx.focusGoals.length ? '"1-2 sentences per focus goal: the result vs target and vs the old normal, and whether the month is complete"' : 'null'}`,
     '}'
   )
 
   return lines.join('\n')
+}
+
+const RESULT_LABEL: Record<FocusMonthResult['result'], string> = {
+  under_target: 'under target',
+  over_target: 'over target',
+  in_progress: 'month in progress, not a result yet',
+  incomplete: 'incomplete data, not a result',
+}
+
+/** The recap's focus goal lines: one per goal that judged the month. */
+function focusPromptLines(goals: FocusMonthResult[], fmt: (cents: number) => string): string[] {
+  if (!goals.length) return []
+  const vs = (cents: number, what: string) =>
+    `${fmt(Math.abs(cents))} ${cents > 0 ? 'above' : 'below'} ${what}`
+  return [
+    '',
+    'Focus goals (categories the household chose to cut back on; the old normal is the median month before the goal). Mention progress on each in focusNote. Only a complete, closed month is a result: never call an in-progress or incomplete month under target, a win or a saving. If a target looks too easy or too hard, suggest a figure in words only.',
+    ...goals.map(
+      (g) =>
+        `- ${g.category}: ${fmt(g.actual_cents)} vs target ${fmt(g.target_cents)} (${vs(g.vs_target_cents, 'target')}) and old normal ${fmt(g.baseline_cents)} (${vs(g.vs_baseline_cents, 'old normal')}); goal since ${g.started_on}; ${RESULT_LABEL[g.result]}`
+    ),
+  ]
 }

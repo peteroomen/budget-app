@@ -5,6 +5,7 @@ import { isValidMonth, monthStatus } from '@/lib/utils/month'
 import { ToolError, money, resolvePeriod } from '../common'
 import { coverageFor } from '../coverage'
 import type { McpData } from '../data'
+import { FOCUS_NOTE, focusGoalsView } from './budget-focus'
 import { defineTool } from './types'
 
 /** Caps became standing values on 2026-08-31; earlier months have archived monthly caps. */
@@ -49,15 +50,16 @@ export const getBudgetVsActual = defineTool({
   name: 'get_budget_vs_actual',
   title: 'Budget vs actual',
   description:
-    'Each expense category for a month: cap, actual spend (refunds reduce it, transfers excluded), remaining and state. For the month in progress also pace and a labelled projection. Months up to 2026-08 also show the archived monthly cap.',
+    'Each expense category for a month: cap, actual spend (refunds reduce it, transfers excluded), remaining and state. For the month in progress also pace and a labelled projection. Months up to 2026-08 also show the archived monthly cap. Also each focus goal (cut-back target) that judged the month: target, old normal, start and result.',
   inputSchema: { month: z.string().describe('YYYY-MM') },
   async run({ month }, { data, today }) {
     if (!isValidMonth(month)) throw new ToolError('invalid_input', 'month must be YYYY-MM')
     const period = resolvePeriod({ month }, 31)
-    const [snapshot, accounts, capFor] = await Promise.all([
+    const [snapshot, accounts, capFor, goals] = await Promise.all([
       data.snapshot(period.from, period.to),
       data.accounts(),
       capsForMonth(data, month),
+      data.focusGoals(),
     ])
     const status = monthStatus(month)
     const fraction =
@@ -97,6 +99,16 @@ export const getBudgetVsActual = defineTool({
       .filter((t) => !t.category_id)
       .reduce((s, t) => s + expenseCents(t.amount_cents, null), 0)
     const capped = rows.filter((r) => (r.archived_cap_cents ?? r.cap_cents) !== null)
+    const coverage = await coverageFor(data, accounts, snapshot, period, today)
+    const focusGoals = await focusGoalsView({
+      data,
+      goals,
+      snapshot,
+      accounts,
+      month,
+      today,
+      coverage,
+    })
     return {
       result: {
         month,
@@ -116,11 +128,13 @@ export const getBudgetVsActual = defineTool({
             .reduce((s, r) => s + r.actual_cents, 0),
           uncategorised_spend_cents: uncategorised,
         },
+        focus_goals: focusGoals,
         notes: [
           'Caps are standing values that apply to every month since 2026-09.',
           'Uncategorised spending has no cap and is listed separately.',
+          ...(focusGoals.length ? [FOCUS_NOTE] : []),
         ],
-        coverage: await coverageFor(data, accounts, snapshot, period, today),
+        coverage,
       },
       rows: rows.length,
       logParams: { month },

@@ -63,6 +63,7 @@ const summarySchema = z.object({
   biggestMerchantNote: z.string().nullable(),
   vsLastMonthNote: z.string().nullable(),
   notablePatterns: z.array(z.string()),
+  focusNote: z.string().nullable(),
 })
 
 async function SummaryContent({ month }: { month: string }) {
@@ -99,6 +100,7 @@ async function SummaryContent({ month }: { month: string }) {
         'Analyse the provided spending data and fill in the recap fields. ' +
         'Be specific, honest, and reference exact NZD amounts. ' +
         'Keep notes concise — one to three sentences each. ' +
+        'Focus goals are cut-back targets: judge them against the target and the old normal, and never call an in-progress or incomplete month a win. ' +
         'When bank data is stale, paused or incomplete, qualify all conclusions; missing transactions must never be described as savings, good budget performance or an income shortfall. This takes priority over income framing below. ' +
         'Income framing: when the month is in progress, treat pending expected income as on-track to arrive — do not flag it as a problem. When the month is closed, if expected income met plan and spending stayed within budget, report it as the expected outcome without celebration. If income fell short of plan, or spending exceeded income or budget, be realistic about what went wrong — do not soften the analysis.',
       prompt,

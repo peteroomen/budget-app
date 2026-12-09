@@ -57,6 +57,8 @@ const accounts = [
 ]
 const budgets = [{ id: 'b1', household_id: 'h', category_id: 'c-groc', amount_cents: 120000 }]
 const household = { id: 'h', name: 'Home', expected_monthly_income_cents: 500000 }
+/** Focus goal rows; empty except in the focus tests, which reset it. */
+let focusRows = []
 const data = {
   calls: [],
   async snapshot(from, to) {
@@ -111,6 +113,9 @@ const data = {
   },
   async archivedCaps(month) {
     return new Map(month === '2026-07' ? [['c-groc', 100000]] : [])
+  },
+  async focusGoals() {
+    return focusRows
   },
 }
 const logs = []
@@ -411,4 +416,131 @@ test('static guard: connector code never writes or uses the service role', () =>
       assert.ok(allowedRpc.has(name), `${file} calls ${name}`)
   }
   assert.ok(files.length >= 10)
+})
+
+const goalRow = (id, started_on, ended_on, target_cents, style = 'lumpy') => ({
+  id,
+  household_id: 'h',
+  category_id: 'c-groc',
+  baseline_cents: 90000,
+  baseline_months: ['2026-06', '2026-08', '2026-10'],
+  target_cents,
+  style,
+  started_on,
+  ended_on,
+  created_by: 'u',
+  created_at: `${started_on}T00:00:00Z`,
+})
+// A goal from July, with target changes on 1 Nov and 1 Dec (versioned rows).
+const goalChain = (style) => [
+  goalRow('g1', '2026-07-01', '2026-11-01', 110000, style),
+  goalRow('g2', '2026-11-01', '2026-12-01', 100000, style),
+  goalRow('g3', '2026-12-01', null, 80000, style),
+]
+
+test('budget vs actual: focus goals judged by the row active that month; no win on partial or stale data', async () => {
+  const none = await call('get_budget_vs_actual', { month: '2026-11' })
+  assert.deepEqual(none.focus_goals, [])
+  assert.ok(!none.notes.some((n) => /focus_goals/.test(n)))
+  focusRows = goalChain('lumpy')
+  logs.length = 0
+  try {
+    const nov = await call('get_budget_vs_actual', { month: '2026-11' })
+    assert.equal(nov.coverage.complete, true)
+    assert.deepEqual(nov.focus_goals, [
+      {
+        category_id: 'c-groc',
+        category: 'Groceries',
+        style: 'lumpy',
+        started_on: '2026-07-01',
+        target_since: '2026-11-01',
+        baseline_cents: 90000,
+        baseline_months: ['2026-06', '2026-08', '2026-10'],
+        target_cents: 100000,
+        actual_cents: 133000,
+        vs_target_cents: 33000,
+        vs_baseline_cents: 43000,
+        complete: true,
+        result: 'over_target',
+      },
+    ])
+    assert.ok(nov.notes.some((n) => /focus_goals are cut-back targets/.test(n)))
+    const oct = (await call('get_budget_vs_actual', { month: '2026-10' })).focus_goals[0]
+    assert.deepEqual([oct.target_cents, oct.result], [110000, 'under_target'])
+    // July's statement stops on the 2nd: incomplete, never "under target".
+    const jul = (await call('get_budget_vs_actual', { month: '2026-07' })).focus_goals[0]
+    assert.equal(jul.actual_cents, 12000)
+    assert.deepEqual([jul.complete, jul.result], [false, 'incomplete'])
+    // December: pace to data through (3 Dec), which is 5 days old on 8 Dec, so it waits.
+    const dec = (await call('get_budget_vs_actual', { month: '2026-12' })).focus_goals[0]
+    assert.equal(dec.result, 'in_progress')
+    assert.equal(dec.target_cents, 80000)
+    assert.equal(dec.data_through, '2026-12-03')
+    assert.equal(dec.pace_cents, Math.round((80000 * 3) / 31))
+    assert.equal(dec.pace_state, 'waiting')
+    assert.equal(dec.left_cents, 80000 - 18000)
+    // The audit log still records each call, with the same structured params.
+    assert.deepEqual(
+      logs.map((l) => [l[0], l[1], l[2]]),
+      ['2026-11', '2026-10', '2026-07', '2026-12'].map((month) => [
+        'get_budget_vs_actual',
+        { month },
+        'ok',
+      ])
+    )
+  } finally {
+    focusRows = []
+  }
+})
+
+test('category detail: a lumpy goal reports big shops vs top-ups and leaves big shops out of one-offs', async () => {
+  focusRows = goalChain('lumpy')
+  try {
+    const r = await call('get_category_detail', { category: 'groceries', month: '2026-11' })
+    assert.equal(r.focus_goal.style, 'lumpy')
+    assert.equal(r.focus_goal.target_cents, 100000)
+    assert.equal(r.focus_goal.started_on, '2026-07-01')
+    const { shops } = r.focus_goal
+    assert.equal(shops.threshold_cents, 20000) // $200 floor beats 2.5 x the $60 median
+    assert.deepEqual(
+      shops.big_shops.items.map((i) => [i.merchant, i.amount_cents]),
+      [['COSTCO', -45000]]
+    )
+    assert.equal(shops.big_shops.total_cents, 45000)
+    assert.deepEqual([shops.top_ups.count, shops.top_ups.average_cents], [15, 6000])
+    assert.deepEqual(r.one_offs.items, [])
+    assert.match(r.one_offs.note, /lumpy focus goal: big shops are routine/)
+    assert.equal(r.excluding_one_offs_cents, r.actual_cents)
+
+    // Baseline months before the comparison window are read with one extra snapshot.
+    data.calls.length = 0
+    const short = await call('get_category_detail', {
+      category: 'groceries',
+      month: '2026-11',
+      compare_months: 1,
+    })
+    assert.deepEqual(data.calls, [
+      ['snapshot', '2026-10-01', '2026-11-30'],
+      ['snapshot', '2026-06-01', '2026-10-31'],
+    ])
+    assert.equal(short.focus_goal.shops.threshold_cents, 20000)
+
+    // A one_off goal keeps the one-off rule: Costco stays a one-off, no shop split.
+    focusRows = goalChain('one_off')
+    const oneOff = await call('get_category_detail', { category: 'groceries', month: '2026-11' })
+    assert.equal(oneOff.focus_goal.style, 'one_off')
+    assert.equal(oneOff.focus_goal.shops, undefined)
+    assert.deepEqual(
+      oneOff.one_offs.items.map((i) => i.merchant),
+      ['COSTCO']
+    )
+    // Categories without a goal have no focus block.
+    const subsDetail = await call('get_category_detail', {
+      category: 'subscriptions',
+      month: '2026-11',
+    })
+    assert.equal(subsDetail.focus_goal, undefined)
+  } finally {
+    focusRows = []
+  }
 })
