@@ -3,6 +3,7 @@ import { budgetState, expenseCents } from '@/lib/finance/amounts'
 import { merchantKey, ONE_OFF_RULE, oneOffs } from '@/lib/finance/one-offs'
 import type { FinancialSnapshot, FinancialTransaction } from '@/lib/queries/financial-snapshot'
 import type { Category } from '@/types'
+import { categoryFocus, type CategoryFocus } from './category-focus'
 import {
   ToolError,
   defaultPeriod,
@@ -52,7 +53,7 @@ export const getCategoryDetail = defineTool({
   name: 'get_category_detail',
   title: 'Category detail',
   description:
-    'One category for a month or period: spend vs cap, merchant breakdown, largest transactions, one-off purchases and a baseline from earlier months. Answers questions like "how did we do on groceries last month?".',
+    'One category for a month or period: spend vs cap, merchant breakdown, largest transactions, one-off purchases and a baseline from earlier months. For a focus goal category, also the goal (target, old normal) and, for lumpy goals such as groceries, big shops vs top-ups. Answers questions like "how did we do on groceries last month?".',
   inputSchema: {
     category: z.string().min(1).max(100).describe('Category name or id'),
     month: z.string().optional().describe('YYYY-MM (or give from/to)'),
@@ -70,9 +71,10 @@ export const getCategoryDetail = defineTool({
     const period = resolvePeriod(args, 366)
     const compare = args.compare_months ?? 6
     const baseStart = `${monthsBack(period.from.slice(0, 7), compare)}-01`
-    const [snapshot, accounts] = await Promise.all([
+    const [snapshot, accounts, goals] = await Promise.all([
       data.snapshot(baseStart, period.to),
       data.accounts(),
+      data.focusGoals(),
     ])
     const category = resolveCategory(snapshot.categories, args.category)
     const accountNames = new Map(accounts.map((a) => [a.id, a.name]))
@@ -97,12 +99,29 @@ export const getCategoryDetail = defineTool({
       ? Math.round(monthly.reduce((s, v) => s + v, 0) / monthly.length)
       : null
     const recurring = new Set(snapshot.transactions.filter((t) => t.is_recurring).map(merchantKey))
-    const found = oneOffs(
+    const focus: CategoryFocus | null =
+      category.type === 'expense'
+        ? await categoryFocus({
+            data,
+            goals,
+            category,
+            period,
+            snapshot,
+            snapshotFrom: baseStart,
+            target,
+          })
+        : null
+    const allOneOffs = oneOffs(
       target,
       baselineTx.filter((t) => t.amount_cents < 0).map((t) => -t.amount_cents),
       avg,
       recurring
     )
+    // A lumpy goal's big shops are routine shopping, reported under focus_goal.shops instead.
+    const found = {
+      ...allOneOffs,
+      items: allOneOffs.items.filter((t) => !focus?.bigShopIds.has(t.id)),
+    }
 
     const merchants = new Map<string, { spend_cents: number; transaction_count: number }>()
     for (const t of target) {
@@ -150,6 +169,11 @@ export const getCategoryDetail = defineTool({
           rule: ONE_OFF_RULE,
           threshold_cents: found.threshold_cents,
           items: found.items.map((t) => row(t, accountNames)),
+          ...(focus?.lumpy
+            ? {
+                note: `${category.name} has a lumpy focus goal: big shops are routine, so they are reported under focus_goal.shops.big_shops and left out of one-offs.`,
+              }
+            : {}),
         },
         excluding_one_offs_cents: actual - oneOffTotal,
         baseline: {
@@ -160,6 +184,7 @@ export const getCategoryDetail = defineTool({
           median_cents: median(monthly),
           note: 'Months with no transactions, or that look partial (missing statements), are left out of the baseline.',
         },
+        ...(focus ? { focus_goal: focus.view(accountNames, row) } : {}),
         coverage: await coverageFor(data, accounts, snapshot, period, today),
       },
       rows: target.length,

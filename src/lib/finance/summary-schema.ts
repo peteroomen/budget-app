@@ -5,6 +5,8 @@ export interface MonthlySummaryJSON {
   biggestMerchantNote: string | null
   vsLastMonthNote: string | null
   notablePatterns: string[]
+  /** Focus goal progress; null when no focus goal judged the month. */
+  focusNote: string | null
 }
 
 export function parseSummary(raw: string): MonthlySummaryJSON {
@@ -20,11 +22,12 @@ export function parseSummary(raw: string): MonthlySummaryJSON {
     !nullableText(s.vsLastMonthNote) ||
     !Array.isArray(s.notablePatterns) ||
     !s.notablePatterns.every(text) ||
+    !(s.focusNote === undefined || nullableText(s.focusNote)) ||
     !Array.isArray(s.overBudgetCategories) ||
     !s.overBudgetCategories.every(
       (v) => v && typeof v === 'object' && text(v.category) && text(v.note)
     )
   )
     throw new Error('Invalid recap')
-  return s as unknown as MonthlySummaryJSON
+  return { ...(s as unknown as MonthlySummaryJSON), focusNote: (s.focusNote as string) ?? null }
 }

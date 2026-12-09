@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { snapshotWith, type FinancialSnapshot } from '@/lib/queries/financial-snapshot'
 import { readAll } from '@/lib/queries/all-rows'
 import type { BalancePoint } from '@/lib/finance/balances'
-import type { Account } from '@/types'
+import type { Account, FocusGoal } from '@/types'
 import { ToolError } from './common'
 
 export interface ImportRecord {
@@ -21,6 +21,8 @@ export interface McpData {
   archivedCaps(month: string): Promise<Map<string, number>>
   /** Date of the household's earliest non-removed transaction, or null. */
   dataStart(): Promise<string | null>
+  /** Every focus goal row (active, ended and upcoming), oldest first. */
+  focusGoals(): Promise<FocusGoal[]>
 }
 
 function unavailable(): never {
@@ -74,6 +76,21 @@ export function supabaseData(db: SupabaseClient): McpData {
               'id, account_id, as_of, as_of_date, balance_cents, available_cents, source, note'
             )
             .order('as_of_date', { ascending: false })
+            .order('id')
+            .range(from, to)
+        )
+      } catch {
+        unavailable()
+      }
+    },
+    async focusGoals() {
+      try {
+        return await readAll<FocusGoal>((from, to) =>
+          db
+            .from('focus_goals')
+            .select('*')
+            .order('started_on', { ascending: true })
+            .order('created_at', { ascending: true })
             .order('id')
             .range(from, to)
         )
