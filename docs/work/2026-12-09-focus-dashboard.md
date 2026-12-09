@@ -7,8 +7,7 @@
 
 ## Goal
 
-Help Peter and Megan spend less on Groceries and Shopping, with Dining & Takeaways as an
-optional third. Opening Tide should answer four questions in a few seconds:
+Help Peter and Megan spend less on Groceries, Shopping and Dining & Takeaways. Opening Tide should answer four questions in a few seconds:
 
 1. Are we on track this month and this week?
 2. How much can we still spend this week?
@@ -32,6 +31,9 @@ From the connector on 2026-12-09:
 Kmart $530 over 3 trips, Bunnings $384, Farmers $300, and a cluster of purchases on 30 Nov
 that looks like Black Friday or Christmas.
 
+**Dining & Takeaways, Nov 2026: $875** (cap $450; median of May–Sep $845). 26 purchases,
+about $34 each, spread over 23 merchants. No one-offs: the habit is how often, not how much.
+
 What this means for the design:
 
 - **Groceries spending comes in lumps, so the month boundary misleads.** $1,757 of
@@ -46,6 +48,8 @@ What this means for the design:
 - **The one-off rule is wrong for Groceries.** It flags the Costco and Pak'nSave big shops
   as one-offs, but they're the main pattern, not exceptions. For Groceries, show **big shops
   vs top-ups** instead of one-off labels. Keep one-off labels for Shopping.
+- **For Dining & Takeaways, count matters more than size.** Show purchases this week against
+  the old weekly rate (about 6 a week) and the average spend per purchase.
 - **Top-ups are the habit to change.** Thirteen Woolworths trips a month is $800. Trips per
   week and average top-up size are the numbers most worth seeing.
 - **Starting a Shopping goal in December is a bad idea, because of Christmas.** Recommended:
@@ -127,7 +131,8 @@ past months. If the focus **target is stored on the goal row** and is versioned,
 dashboard never reads cap history:
 
 - A new goal's target defaults to **85% of the baseline, rounded down to $100**. That gives
-  $2,600 for Groceries and $1,000 for Shopping, the starting targets agreed on 2026-12-09.
+  $2,600 for Groceries, $1,000 for Shopping and $700 for Dining & Takeaways, the starting
+  targets agreed on 2026-12-09.
 - So that the Budgets page doesn't show a different number, the sheet has an "Also set the
   budget cap to this" option, ticked by default. It writes the standing cap through the
   existing budget action, from the UI (not chat, so ADR 006 is unaffected).
@@ -160,6 +165,9 @@ blocks this work.
 - Update `docs/schema/current.md`. The migration runs with the deploy.
 - `style` decides how large purchases are explained. It defaults to `lumpy` for Groceries
   and `one_off` for everything else, and you can change it in the sheet.
+- Every card shows **purchases this week** and the average per purchase, against the
+  baseline months. For Dining & Takeaways that is the main habit line ("4 this week · usually
+  6"); for `lumpy` goals it splits into big shops and top-ups.
 
 ### Baseline
 
@@ -361,7 +369,8 @@ numbers, with no AI on this path.
 - 3-month average skips incomplete months and uses complete months only.
 - Step-down suggestion: shown after 2 complete months under target, rounded up to $50,
   hidden on incomplete data.
-- Default target: 85% of baseline rounded down to $100 ($3,068 → $2,600, $1,248 → $1,000).
+- Default target: 85% of baseline rounded down to $100 ($3,068 → $2,600, $1,248 → $1,000,
+  $845 → $700).
 - Weekly window: Monday start, crossing a month boundary, a short first week.
 - `classifyShops` with November's groceries: Costco and the Pak'nSave shops are big, and
   Woolworths runs are top-ups.
@@ -388,14 +397,15 @@ baseline is frozen at creation:
 
 1. **Placement:** top of `/dashboard`, with a detail sheet per category.
 2. **Targets live on the goal**, versioned, with an option to keep the budget cap in step.
-3. **Start dates:** Groceries and Shopping both start now (December). December will be over
+3. **Start dates:** Groceries, Shopping and Dining & Takeaways all start now (December). December will be over
    (Christmas food, November's stock-up), and that's accepted.
 4. **Old normal:** the median of the last 6 complete months.
-5. **Targets:** $2,600 for Groceries and $1,000 for Shopping, then roll them back. The
+5. **Targets:** $2,600 for Groceries, $1,000 for Shopping and $700 for Dining & Takeaways,
+   then roll them back. The
    step-down suggestion prompts when two months in a row come in under.
 6. **After-purchase notifications:** on by default.
 7. **Rolling averages:** rolling 4 weeks and a 3-month average on the card, and a 3-month
    rolling line on the trend chart, to absorb payday shops.
 8. **Live bank feed:** confirmed 2026-12-09. Focus notifications need no extra flag.
-
-Still open: whether to add Dining & Takeaways as a third goal.
+9. **Dining & Takeaways** is the third goal.
+10. **Build:** one agent and one branch per PR, with the branch names in the build order.
