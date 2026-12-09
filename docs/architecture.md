@@ -86,6 +86,7 @@ budget-app/
 │   │   │   ├── auth.ts
 │   │   │   ├── accounts.ts
 │   │   │   ├── budgets.ts          # upsertBudget, deleteBudget
+│   │   │   ├── focus.ts            # previewFocusGoal, startFocusGoal, updateFocusTarget, endFocusGoal
 │   │   │   ├── categories.ts
 │   │   │   ├── categorise.ts       # recategoriseAll (server action wrapper)
 │   │   │   ├── import.ts           # CSV/PDF upload → parse → categorise pipeline
@@ -98,6 +99,7 @@ budget-app/
 │   │   │   ├── categories.ts
 │   │   │   ├── chat-context.ts     # getChatContext + formatChatContext — builds <financial_data> system prompt block
 │   │   │   ├── dashboard.ts        # getDashboardData (aggregations for charts)
+│   │   │   ├── focus.ts            # getFocusGoals, getActiveFocusGoals, getFocusGoalsForMonth
 │   │   │   ├── merchant-map.ts
 │   │   │   ├── profile.ts
 │   │   │   ├── recurring.ts        # getRecurringTransactions, getFixedCostsTotal

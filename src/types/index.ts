@@ -100,6 +100,28 @@ export interface Budget {
   updated_at: string
 }
 
+/** How large purchases in a focus category are explained (big shops vs one-offs). */
+export type FocusStyle = 'lumpy' | 'one_off'
+
+/**
+ * A versioned focus goal row. Covers the half-open date range [started_on, ended_on): a target
+ * change ends the old row and starts a new one on the same day. `ended_on` null = active.
+ */
+export interface FocusGoal {
+  id: string
+  household_id: string
+  category_id: string
+  baseline_cents: number
+  /** The `YYYY-MM` months the baseline median used; empty for a manual baseline. */
+  baseline_months: string[]
+  target_cents: number
+  style: FocusStyle
+  started_on: string
+  ended_on: string | null
+  created_by: string
+  created_at: string
+}
+
 export interface Upload {
   id: string
   account_id: string | null
