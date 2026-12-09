@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { FocusCardView } from '@/lib/queries/focus-dashboard'
 import { FocusCardNote } from './FocusCardNote'
 import { FocusCardStats } from './FocusCardStats'
+import { FocusDetailTrigger } from './FocusDetailTrigger'
 import { FocusMonthBar } from './FocusMonthBar'
 import { FocusStepDown } from './FocusStepDown'
 import { FocusTrendSparkline } from './FocusTrendSparkline'
@@ -68,11 +69,13 @@ export function FocusCategoryCard({ card }: { card: FocusCardView }) {
             )}
           </>
         )}
-        <FocusTrendSparkline
-          series={card.series}
-          baselineCents={goal.baseline_cents}
-          targetCents={goal.target_cents}
-        />
+        <FocusDetailTrigger categoryId={category.id} categoryName={category.name}>
+          <FocusTrendSparkline
+            series={card.series}
+            baselineCents={goal.baseline_cents}
+            targetCents={goal.target_cents}
+          />
+        </FocusDetailTrigger>
       </CardContent>
     </Card>
   )
