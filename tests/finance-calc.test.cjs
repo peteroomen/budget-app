@@ -83,3 +83,75 @@ test('snapshotWith uses the injected client and fails loudly', async () => {
   await assert.rejects(snapshotWith(client({ data: null, error: { message: 'x' } }), 'a', 'b'))
   await assert.rejects(snapshotWith(client({ data: null, error: null }), 'a', 'b'))
 })
+
+test('brandOf groups truncated merchant names into display brands', () => {
+  const { brandOf } = require('../src/lib/finance/merchant-brand.ts')
+  const cases = [
+    ['WOOLWORTHS N', 'Woolworths'],
+    ['WOOLWORTHS NZ', 'Woolworths'],
+    ['COUNTDOWN AUCKLAND', 'Woolworths'],
+    ['PAK N SAVE C', "Pak'nSave"],
+    ['PAK N SAVE CLARENCE', "Pak'nSave"],
+    ['PAKNSAVE ALBANY', "Pak'nSave"],
+    ["PAK'NSAVE MANGERE", "Pak'nSave"],
+    ['COSTCO WHS A', 'Costco'],
+    ['COSTCO WHS AUCKLAND', 'Costco'],
+    ['NEW WORLD REMUERA', 'New World'],
+    ['KMART NEW ZE', 'Kmart'],
+    ['KMART', 'Kmart'],
+    ['THE WAREHOUS', 'The Warehouse'],
+    ['THE WAREHOUSE SYLVIA PARK', 'The Warehouse'],
+    ['SPOTLIGHT WAIRAU', 'Spotlight'],
+    ['BUNNINGS 9482', 'Bunnings'],
+    ['MITRE 10 MEGA', 'Mitre 10'],
+    ['FARMERS ALBANY', 'Farmers'],
+    ['UBER *EATS', 'Uber Eats'],
+    ['UBER EATS HELP.UBER.COM', 'Uber Eats'],
+    ['MCDONALDS QUEEN ST', "McDonald's"],
+    ['BURGERFUEL PONSONBY', 'BurgerFuel'],
+  ]
+  for (const [merchant, brand] of cases) assert.equal(brandOf(merchant), brand, merchant)
+
+  // Case and spacing differences
+  assert.equal(brandOf('woolworths nz'), 'Woolworths')
+  assert.equal(brandOf('  Pak  N  Save  Clarence '), "Pak'nSave")
+  assert.equal(brandOf('pak n save'), "Pak'nSave")
+  assert.equal(brandOf('Mitre10 Albany'), 'Mitre 10')
+  assert.equal(brandOf('uber* eats'), 'Uber Eats')
+  assert.equal(brandOf('the  warehous'), 'The Warehouse')
+
+  // Fallback: unknown merchants in title case
+  assert.equal(brandOf('PB TECH  NEWMARKET'), 'Pb Tech Newmarket')
+  assert.equal(brandOf('the coffee club'), 'The Coffee Club')
+  assert.equal(brandOf(''), '')
+})
+
+test('Top Merchants merges truncated names for one store', () => {
+  const shop = (merchant, amount) => tx(amount, groceries, { merchant_name: merchant })
+  const d = dashboardFromSnapshot(
+    {
+      ...snapshot,
+      transactions: [
+        shop('WOOLWORTHS N', -4000),
+        shop('WOOLWORTHS NZ', -6000),
+        shop('woolworths  nz', -1000),
+        shop('PAK N SAVE C', -3000),
+        shop('PAK N SAVE CLARENCE', -2000),
+        shop('KMART NEW ZE', -500),
+        shop('KMART', -500),
+        shop('LOCAL DAIRY', -200),
+        tx(-100000, saving, { merchant_name: 'WOOLWORTHS NZ' }), // transfer: excluded
+      ],
+    },
+    '2026-11'
+  )
+  assert.deepEqual(
+    d.topMerchants.map((m) => [m.merchant, m.spend_cents]),
+    [
+      ['Woolworths', 11000],
+      ["Pak'nSave", 5000],
+      ['Kmart', 1000],
+      ['Local Dairy', 200],
+    ]
+  )
+})
