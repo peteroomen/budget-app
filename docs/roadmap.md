@@ -430,6 +430,28 @@ Use the app for 1–2 months as-is. If the duplicate-page friction is felt in pr
    8. **Streaks and celebrations (later).** On-target week streaks for Groceries and a "first month under target" state, only on complete data. After the numbers have been trusted for a few weeks.
    9. **Cap history (later).** No longer blocks focus (targets live on the goal, ADR 011), but the Budgets page and the connector still read standing caps for past months. The original slice 0 in `docs/work/2026-12-09-focus-categories.md`.
    10. **Pay-cycle view (only if needed).** Payday-to-payday periods instead of calendar months. The rolling 4 weeks and 3-month average should cover the payday-shop problem; revisit only if they don't.
+9. **Data health that explains itself — added 2026-12-10.** Warnings like "1 unexplained gap" and
+   "Bank data is more than 36 hours old" are correct but give no reason and no next step.
+   - **False gap from feed lag (do first).** Akahu's ANZ balance is current, but its settled
+     transactions arrive about a day later. The newest bank balance therefore almost always
+     disagrees with the imported transactions. On 2026-12-10 the 8 Dec → 9 Dec span showed
+     $1,509.18 unexplained with 0 transactions, only because 9 Dec transactions were not in the
+     feed yet. Show such a span as "Waiting for transactions" (neutral), not a gap. Use it when
+     its end date is after the newest imported bank transaction and within about 3 days. Flag a
+     gap only when it stays after the transactions arrive.
+   - **Say what it means and what to do.** Each warning gets one plain sentence and an action:
+     the dates, the amount, the likely cause (missing statement, duplicate import, pending
+     purchase, wrong manual balance), and a button (import a CSV for these dates, sync now,
+     edit or delete the manual balance, review possible duplicates).
+   - **Severity.** Separate "expected, resolves itself" from "needs you". Only the second uses
+     the danger badge and the dashboard banner.
+   - **One data-health view.** Settings → Accounts lists per account: coverage by month,
+     missing date ranges (for example 15 Oct – 1 Nov 2026 on Shared Spending), reconciliation
+     spans, feed freshness, and accounts not shared with Akahu (Savings). Each row links to its
+     fix.
+   - **Plain wording.** Replace internal terms ("cutover", "anchor", "span", "settled") in the
+     UI with everyday words, and add a short "How bank data works" explainer: daily feed, lag,
+     settled versus pending, and what Tide can and can't backfill.
 
 ## Future / Far Future
 
