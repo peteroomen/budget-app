@@ -1,4 +1,12 @@
-export type NotificationType = 'cap_80' | 'cap_100' | 'large_spend' | 'review_needed'
+export type NotificationType =
+  | 'cap_80'
+  | 'cap_100'
+  | 'large_spend'
+  | 'review_needed'
+  | 'focus_after_spend'
+  | 'focus_weekly'
+  | 'focus_pace'
+  | 'focus_win'
 
 export interface PushEvent {
   type: NotificationType
@@ -8,6 +16,11 @@ export interface PushEvent {
   body: string
   url: string
   tag: string
+  /**
+   * Events sharing a collapse key are all recorded (so none fires later), but only the last
+   * new one is pushed: a saved total that jumps past $500 and $1,000 sends one milestone.
+   */
+  collapseKey?: string
 }
 
 export interface PushSubscriptionRecord {

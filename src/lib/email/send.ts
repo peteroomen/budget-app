@@ -1,4 +1,8 @@
-import { monthDateRange, prevMonth } from '@/lib/utils/month'
+import { dataThrough } from '@/lib/finance/focus-calc'
+import { addDays } from '@/lib/bank/akahu'
+import { focusWeeklySummary, type FocusWeekly } from '@/lib/finance/focus-weekly'
+import { monthDateRange, nzDate, prevMonth } from '@/lib/utils/month'
+import type { Account, FocusGoal } from '@/types'
 import {
   buildWeeklyDigest,
   digestMonth,
@@ -38,6 +42,8 @@ export interface WeeklyEmailRepo {
   snapshot(householdId: string, from: string, to: string): Promise<FinancialSnapshot>
   recipients(householdId: string): Promise<WeeklyRecipient[]>
   recordSend(entry: RecordSendEntry): Promise<void>
+  /** Focus goals and accounts for the Focus block; omit to leave the block out. */
+  focus?(householdId: string): Promise<{ goals: FocusGoal[]; accounts: Account[] }>
 }
 
 export interface RunOptions {
@@ -107,7 +113,7 @@ export async function runWeeklyEmails(opts: RunOptions): Promise<RunResult> {
       continue
     }
 
-    const digest = buildWeeklyDigest(snapshot, now)
+    const digest = buildWeeklyDigest(snapshot, now, await focusFor(opts.repo, householdId, now))
     const sentRecipients: SentRecipient[] = []
     let sent = 0
     let anyError: string | undefined
@@ -157,4 +163,34 @@ export async function runWeeklyEmails(opts: RunOptions): Promise<RunResult> {
   }
 
   return { periodKey, skippedWeekday: false, households: results }
+}
+
+/** Last week's focus figures, or null with no goals. A failure leaves the block out. */
+async function focusFor(
+  repo: WeeklyEmailRepo,
+  householdId: string,
+  now: Date
+): Promise<FocusWeekly | null> {
+  if (!repo.focus) return null
+  try {
+    const { goals, accounts } = await repo.focus(householdId)
+    if (!goals.length) return null
+    const today = nzDate(now)
+    // From the baseline months (for the big-shop threshold) or two weeks back, if earlier.
+    const starts = [
+      addDays(today, -14),
+      ...goals.map((g) => `${g.baseline_months[0] ?? '9999-12'}-01`),
+    ]
+    const from = starts.sort()[0]!
+    const snap = await repo.snapshot(householdId, from, today)
+    return focusWeeklySummary({
+      goals,
+      categories: snap.categories,
+      transactions: snap.transactions,
+      through: dataThrough(accounts, snap.transactions, today),
+      today,
+    })
+  } catch {
+    return null
+  }
 }

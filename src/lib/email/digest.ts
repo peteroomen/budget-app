@@ -1,5 +1,6 @@
 import { bankWarnings } from '@/lib/bank/status'
 import { budgetState } from '@/lib/finance/amounts'
+import { focusWeeklyLines, type FocusWeekly } from '@/lib/finance/focus-weekly'
 import { summaryFromSnapshot } from '@/lib/finance/summary-calc'
 import { HOUSEHOLD_TIMEZONE, monthStatus, nzDate, prevMonth } from '@/lib/utils/month'
 import type { FinancialSnapshot } from '@/lib/queries/financial-snapshot'
@@ -32,6 +33,8 @@ export interface WeeklyDigest {
   reviewCount: number
   bankWarnings: string[]
   hasTransactions: boolean
+  /** Last week per focus category: the same figures as the `focus_weekly` push. */
+  focus: FocusWeekly | null
 }
 
 export function monthOf(now: Date): string {
@@ -74,7 +77,11 @@ export function shouldSendToday(now: Date): boolean {
   return sendWeekday(now) === WEEKLY_SEND_WEEKDAY
 }
 
-export function buildWeeklyDigest(snapshot: FinancialSnapshot, now: Date): WeeklyDigest {
+export function buildWeeklyDigest(
+  snapshot: FinancialSnapshot,
+  now: Date,
+  focus: FocusWeekly | null = null
+): WeeklyDigest {
   const month = digestMonth(now)
   const ctx = summaryFromSnapshot(snapshot, month, now)
   const status = monthStatus(month, now)
@@ -118,6 +125,7 @@ export function buildWeeklyDigest(snapshot: FinancialSnapshot, now: Date): Weekl
     reviewCount,
     bankWarnings: bankWarnings(snapshot.bankLinks ?? [], now.getTime()),
     hasTransactions: ctx.hasTransactions,
+    focus,
   }
 }
 
@@ -190,6 +198,12 @@ export function renderWeeklyEmail(digest: WeeklyDigest, opts: RenderOptions): Re
   if (digest.overCategories.length === 0 && digest.approachingCategories.length === 0) {
     textLines.push('No category is over or near its cap.', '')
   }
+  const focusLines = digest.focus ? focusWeeklyLines(digest.focus) : []
+  if (focusLines.length > 0) {
+    textLines.push('Focus, last week:')
+    for (const line of focusLines) textLines.push(`- ${line}`)
+    textLines.push('')
+  }
   if (digest.reviewCount > 0) {
     textLines.push(`${digest.reviewCount} transaction(s) need a category.`, '')
   }
@@ -221,6 +235,12 @@ export function renderWeeklyEmail(digest: WeeklyDigest, opts: RenderOptions): Re
           .join('<br/>')}</div>`
       : ''
 
+  const focusBlock =
+    focusLines.length > 0
+      ? `<div style="margin-top:16px;padding:10px 12px;background:#eef4ef;border-radius:8px;font-size:14px">` +
+        `<strong>Focus, last week</strong><br/>${focusLines.map((l) => escapeHtml(l)).join('<br/>')}</div>`
+      : ''
+
   const reviewBlock =
     digest.reviewCount > 0
       ? `<p style="font-size:14px;margin:12px 0">${digest.reviewCount} transaction(s) need a category.</p>`
@@ -246,6 +266,7 @@ export function renderWeeklyEmail(digest: WeeklyDigest, opts: RenderOptions): Re
     ${catRows(digest.overCategories, 'Over cap', '#b5452f')}
     ${catRows(digest.approachingCategories, 'Close to cap (80%+)', '#b8860b')}
   </table>
+  ${focusBlock}
   ${reviewBlock}
   ${warnBlock}
   <p style="margin-top:24px"><a href="${escapeHtml(opts.appUrl)}" style="background:#1c1c1c;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:14px">Open Tide</a></p>
