@@ -27,7 +27,9 @@ approach first. Small changes go straight ahead.
   never committed (`docs/push-setup.md`).
 - `BANK_SYNC_ENABLED` stays false until the production migration and config are done and the
   user approves the first manual statement comparison (`docs/anz-setup.md`).
-- Migrations run with the deploy, not before. Do not apply one to production by hand.
+- The deploy does not apply migrations. After a migration merges, ask the user before applying it
+  to production. Once they agree, apply the file verbatim with the Supabase connector
+  (`apply_migration`), in filename order, then check the result.
 - Do not persist chat history to the DB. Chat is session-only by design.
 - Do not add Axiom or other observability tooling yet.
 
