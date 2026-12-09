@@ -11,12 +11,13 @@ import { centsToInput, describeMonths, formatDay, formatWholeNZD, inputToCents }
 
 interface FocusTargetFormProps {
   goal: FocusGoal
+  initialTargetCents?: number | undefined
   onDone: () => void
 }
 
 /** Changes an active goal's target from today; earlier months keep the old target. */
-export function FocusTargetForm({ goal, onDone }: FocusTargetFormProps) {
-  const [target, setTarget] = useState(centsToInput(goal.target_cents))
+export function FocusTargetForm({ goal, initialTargetCents, onDone }: FocusTargetFormProps) {
+  const [target, setTarget] = useState(centsToInput(initialTargetCents ?? goal.target_cents))
   const [setCap, setSetCap] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()

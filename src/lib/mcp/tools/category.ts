@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { budgetState, expenseCents } from '@/lib/finance/amounts'
+import { merchantKey, ONE_OFF_RULE, oneOffs } from '@/lib/finance/one-offs'
 import type { FinancialSnapshot, FinancialTransaction } from '@/lib/queries/financial-snapshot'
 import type { Category } from '@/types'
 import {
@@ -15,7 +16,7 @@ import { accountMonths, coverageFor, unreliableMonths } from '../coverage'
 import { capsForMonth } from './budget'
 import { defineTool } from './types'
 
-const merchantKey = (t: FinancialTransaction) => t.merchant_name ?? t.description
+export { ONE_OFF_RULE, oneOffs } from '@/lib/finance/one-offs'
 
 export function resolveCategory(categories: Category[], input: string): Category {
   const q = input.trim().toLowerCase()
@@ -29,31 +30,6 @@ export function resolveCategory(categories: Category[], input: string): Category
     partial.length ? 'More than one category matches' : 'No category matches',
     { candidates }
   )
-}
-
-export const ONE_OFF_RULE =
-  'A debit is a one-off when it is at least 3× the median debit in this category over the baseline months (or at least 25% of the baseline monthly average, whichever is larger) and its merchant is not flagged recurring.'
-
-/** Large, non-recurring debits that distort a month (e.g. a Christmas Costco shop). */
-export function oneOffs(
-  target: FinancialTransaction[],
-  baselineDebits: number[],
-  baselineMonthlyAvg: number | null,
-  recurringMerchants: Set<string>
-) {
-  const reference =
-    median(baselineDebits) ??
-    median(target.filter((t) => t.amount_cents < 0).map((t) => -t.amount_cents))
-  if (reference === null) return { threshold_cents: null, items: [] as FinancialTransaction[] }
-  const threshold = Math.max(
-    3 * reference,
-    baselineMonthlyAvg === null ? 0 : Math.round(0.25 * baselineMonthlyAvg)
-  )
-  const items = target.filter(
-    (t) =>
-      t.amount_cents < 0 && -t.amount_cents >= threshold && !recurringMerchants.has(merchantKey(t))
-  )
-  return { threshold_cents: threshold, items }
 }
 
 function row(t: FinancialTransaction, accounts: Map<string, string>) {
