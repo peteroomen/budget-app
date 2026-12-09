@@ -124,6 +124,7 @@ Focus numbers are only motivating if they're right. Before slice 2 is used:
 
 ## Detailed build plan
 
-Slices 1 and 2 are planned in detail in `docs/work/2026-12-09-focus-dashboard.md`. That plan
-proposes storing the target on the goal (versioned) so the dashboard no longer depends on
-slice 0.
+All slices are planned in detail, and reordered, in `docs/work/2026-12-09-focus-dashboard.md`.
+That plan stores the target on the goal (versioned), so the dashboard no longer depends on
+cap history, and adds a rolling 4-week view, left to spend per week, a trend detail sheet, a
+big-shop vs top-up breakdown and a post-purchase nudge.

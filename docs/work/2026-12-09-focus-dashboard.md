@@ -1,19 +1,55 @@
 # Focus dashboard: build plan for groceries and shopping cut-backs
 
-**Date:** 2026-12-09
-**Roadmap:** "Next enhancements" item 8, slices 1 and 2 of
-`docs/work/2026-12-09-focus-categories.md`.
+**Date:** 2026-12-09 (revised the same day with additions)
+**Roadmap:** "Next enhancements" item 8. This plan details all slices of
+`docs/work/2026-12-09-focus-categories.md` and reorders them.
 **Status:** plan for review. Nothing is built yet.
-**Branches (one per PR):** `feature/focus-goals` (slice 1), `feature/focus-dashboard` (slice 2).
 
 ## Goal
 
 Help Peter and Megan spend less on Groceries and Shopping, with Dining & Takeaways as an
-optional third. Opening Tide should answer three questions in a few seconds:
+optional third. Opening Tide should answer four questions in a few seconds:
 
 1. Are we on track this month and this week?
-2. Is it getting better since we started?
-3. How much have we saved against our old normal?
+2. How much can we still spend this week?
+3. Is it getting better over time?
+4. How much have we saved against our old normal?
+
+## What November's data shows (and why it shapes the plan)
+
+From the connector on 2026-12-09:
+
+**Groceries, Nov 2026: $3,639** (cap $2,200; median of May–Sep $3,068).
+
+| Shop type                       | Spend  | Trips | Notes                          |
+| ------------------------------- | ------ | ----- | ------------------------------ |
+| Costco stock-up (30 Nov)        | $1,310 | 1     | 36% of the month in one trip   |
+| Pak'nSave big shops             | $1,275 | 3     | $752 on 16 Nov, $447 on 30 Nov |
+| Woolworths top-ups              | $812   | 13    | about $62 a trip, three a week |
+| Small shops (Front Paddock etc) | $242   | 14    | bakery, berries, farm shop     |
+
+**Shopping, Nov 2026: $2,603** (cap $800; median of May–Sep $1,248). Spotlight $638,
+Kmart $530 over 3 trips, Bunnings $384, Farmers $300, and a cluster of purchases on 30 Nov
+that looks like Black Friday or Christmas.
+
+What this means for the design:
+
+- **Groceries spending comes in lumps, so the month boundary misleads.** $1,757 of
+  stock-up shopping landed on 30 Nov, so December reads $93 on day 9, "under pace by $404".
+  The 4 weeks to 7 Dec tell the real story: **$3,336, 18% above the old normal**. The
+  calendar month alone makes November look terrible and December look brilliant. The fix:
+  a **rolling 4-week** figure next to the month figure.
+- **The one-off rule is wrong for Groceries.** It flags the Costco and Pak'nSave big shops
+  as one-offs, but they're the main pattern, not exceptions. For Groceries, show **big shops
+  vs top-ups** instead of one-off labels. Keep one-off labels for Shopping.
+- **Top-ups are the habit to change.** Thirteen Woolworths trips a month is $800. Trips per
+  week and average top-up size are the numbers most worth seeing.
+- **Starting a Shopping goal in December is a bad idea, because of Christmas.** Recommended:
+  start Groceries now and Shopping on 1 January. A December Shopping goal would either fail
+  or need a Christmas allowance.
+- **Store names are truncated and split.** "WOOLWORTHS N", "WOOLWORTHS NZ", "PAK N SAVE C",
+  "PAK N SAVE CLARENCE" and "COSTCO WHS A" show up as separate merchants. Group them for
+  display (see the merchant grouping prerequisite below).
 
 ## Where it goes: on the existing dashboard
 
@@ -25,75 +61,103 @@ new page:
 - The current dashboard is a month report: KPI cards, a category chart and top merchants.
   Focus is the "how are we tracking right now" view that the dashboard-vs-summary note in the
   roadmap asked for, so it fits there.
-- A separate `/focus` page only makes sense if the section outgrows the dashboard. Leave that
-  for later.
+- Tapping a focus card opens a **detail sheet** with the long-term trend and the shop
+  breakdown (PR 3). That holds the depth without needing a separate page.
 
 How the section behaves by month:
 
 | Month selected                | Focus section shows                                                              |
 | ----------------------------- | -------------------------------------------------------------------------------- |
-| Current month                 | Full section: pace, this week, trend and saved total.                            |
+| Current month                 | Full section: pace, left to spend, this week, rolling 4 weeks and saved total.   |
 | A past month                  | One compact row per category: result vs target ("$2,310 of $2,400 · on target"). |
 | Before the first goal started | Hidden.                                                                          |
 | No active goals               | One dismissible prompt: "Pick categories to cut back on →" (links to Budgets).   |
 
 ## Data freshness
 
-Today (9 Dec) the newest Shared Spending transaction is dated 7 Dec. December has 29
-transactions, and Groceries shows $93 against a $2,200 cap. Measured against "day 9 of 31",
-that reads as far under pace, but the likelier reason is that transactions haven't arrived
-yet (the bank feed only covers 5 Dec onwards, and live sync is still off).
+Measure pace against **"data through"**, the latest transaction date across the household's
+spending accounts. Don't measure it against today.
 
-So in the focus calculations:
-
-- Measure pace against **"data through"**, the latest transaction date across the household's
-  spending accounts. Don't measure it against today.
 - Show "Data to 7 Dec" on the section header. If data through is more than 3 days old,
   replace "ahead of pace" wording with a neutral "waiting for recent transactions" note.
 - When coverage is incomplete (`coverage.complete === false`), never show a win, streak or
   celebration for the affected period. Show "incomplete" instead.
+- Notifications (PR 4) need the live bank feed. Until then, the dashboard is the only
+  surface.
 
-## Slice 1: focus goals (data and settings)
+## Build order
+
+| PR  | Branch                        | What                                                                 | Needs        |
+| --- | ----------------------------- | -------------------------------------------------------------------- | ------------ |
+| 0   | `fix/merchant-brand-grouping` | Group truncated store names into brands for display                  | —            |
+| 1   | `feature/focus-goals`         | `focus_goals` table, baseline, Focus switch on Budgets               | —            |
+| 2   | `feature/focus-dashboard`     | Dashboard section: pace, left per week, week, rolling 4 weeks, saved | 1            |
+| 3   | `feature/focus-trend`         | Detail sheet: 12-month trend chart and shop breakdown                | 0, 2         |
+| 4   | `feature/focus-notifications` | Push events and a weekly email focus section, behind existing flags  | 2, live feed |
+| 5   | `feature/focus-claude`        | Chat, monthly summary and MCP know about focus goals                 | 1            |
+| —   | later                         | Cap history (the old slice 0), planned purchases, streaks            | see below    |
+
+PRs 0 and 1 can run in parallel. PR 2 is the first one you'd notice day to day.
+
+## PR 0: merchant brand grouping (prerequisite for the breakdown)
+
+ANZ truncates merchant names (about 12 characters in statements and card descriptions), so
+one store shows up under several names. Don't change stored names, because the merchant map
+and duplicate checks depend on them.
+
+- `src/lib/finance/merchant-brand.ts`: `brandOf(merchant)` returns a display brand from a
+  small prefix table (`WOOLWORTHS` → Woolworths, `PAK N SAVE` / `PAKNSAVE` → Pak'nSave,
+  `COSTCO` → Costco, `NEW WORLD` → New World, `KMART` → Kmart, `THE WAREHOUS` → The
+  Warehouse, `SPOTLIGHT` → Spotlight). Anything else falls back to the merchant name in
+  title case.
+- Use it in the focus breakdown. Top Merchants on the dashboard can adopt it too; it's a
+  one-line change, so include it.
+- Tests: each prefix, an unknown merchant, and the case where names differ only in case.
+
+## PR 1: focus goals (data and settings)
 
 ### Proposed change from the roadmap plan: targets live on the goal, not the cap
 
-The roadmap plan makes cap history (slice 0) a prerequisite, because changing a standing cap
-rewrites past months. If the focus **target is stored on the goal row** and is versioned, the
-dashboard never reads cap history at all:
+The roadmap plan makes cap history a prerequisite, because changing a standing cap rewrites
+past months. If the focus **target is stored on the goal row** and is versioned, the
+dashboard never reads cap history:
 
 - A new goal's target defaults to the current cap (or 85% of the baseline if there is no cap).
 - Editing a target **ends the current goal row and starts a new one** from today. A past
   month is then judged by the row that was active in it.
 
-That takes slice 0 off the critical path for this feature. It is still worth doing for the
-Budgets page and the MCP connector, but it no longer blocks this work. **Decision needed.**
+Cap history is still worth doing for the Budgets page and the MCP connector, but it no longer
+blocks this work. **Decision needed.**
 
 ### Migration: `focus_goals`
 
-| Column          | Type        | Notes                                                  |
-| --------------- | ----------- | ------------------------------------------------------ |
-| id              | uuid PK     | `gen_random_uuid()`                                    |
-| household_id    | uuid        | FK → households, RLS by membership like `budgets`      |
-| category_id     | uuid        | FK → categories, expense type only (checked in action) |
-| baseline_cents  | integer     | Snapshotted at creation, > 0                           |
-| baseline_months | text[]      | The `YYYY-MM` months the baseline used (for display)   |
-| target_cents    | integer     | > 0                                                    |
-| started_on      | date        | Pacific/Auckland date                                  |
-| ended_on        | date null   | Null = active                                          |
-| created_by      | uuid        | FK → auth.users                                        |
-| created_at      | timestamptz | `now()`                                                |
+| Column          | Type        | Notes                                                      |
+| --------------- | ----------- | ---------------------------------------------------------- |
+| id              | uuid PK     | `gen_random_uuid()`                                        |
+| household_id    | uuid        | FK → households, RLS by membership like `budgets`          |
+| category_id     | uuid        | FK → categories, expense type only (checked in action)     |
+| baseline_cents  | integer     | Snapshotted at creation, > 0                               |
+| baseline_months | text[]      | The `YYYY-MM` months the baseline used (for display)       |
+| target_cents    | integer     | > 0                                                        |
+| style           | text        | `'lumpy'` (big shops vs top-ups) or `'one_off'`; see below |
+| started_on      | date        | Pacific/Auckland date, can be in the future (1 Jan)        |
+| ended_on        | date null   | Null = active                                              |
+| created_by      | uuid        | FK → auth.users                                            |
+| created_at      | timestamptz | `now()`                                                    |
 
 - Partial unique index: one active goal per `(household_id, category_id)` where `ended_on is null`.
 - RLS select, insert and update for household members. No delete: ending a goal sets `ended_on`.
 - `oauth_read_only` and `oauth_read_only_truncate` triggers (ADR 010), or
   `tests/mcp-database.test.cjs` fails.
 - Update `docs/schema/current.md`. The migration runs with the deploy.
+- `style` decides how large purchases are explained. It defaults to `lumpy` for Groceries
+  and `one_off` for everything else, and you can change it in the sheet.
 
 ### Baseline
 
 - **Median of the last 6 complete months** for the category. Use the median, not the mean,
   so one Costco or furniture month doesn't inflate the "old normal" and turn later luck into
-  "savings". Shopping has big one-offs, so this matters there most.
+  "savings". For Groceries the median is $3,068, which is a fair "old normal".
 - Complete means a closed month with no gap or partial-month flag. Reuse the checks in
   `src/lib/mcp/coverage.ts` (`accountMonths`). Exclude the current month.
 - The sheet shows the months used and the value, and lets you override the value.
@@ -102,28 +166,32 @@ Budgets page and the MCP connector, but it no longer blocks this work. **Decisio
 ### UI: Budgets page
 
 - A small "Focus" switch on each expense category row in `BudgetList`. Turning it on opens a
-  `Sheet` with: baseline (with its months), target (default as above, editable), and Start.
+  `Sheet` with: baseline (with its months), target (default as above, editable), start date
+  (today or the 1st of next month) and style.
 - Turning it off asks "End this goal?" and sets `ended_on`.
 - Show a warning once there are more than 4 active goals.
 - Server actions in `src/lib/actions/focus.ts`: `startFocusGoal`, `updateFocusTarget`
   (ends the old row, starts a new one) and `endFocusGoal`, each returning `{ data, error }`.
   Use a controlled `useState` with a hidden input for any `Select` (see CLAUDE.md).
 
-## Slice 2: the dashboard section
+## PR 2: the dashboard section
 
 ### Layout (mobile first, one card per focus category)
 
-The month totals and caps below are real for 9 Dec. The week and saved figures are
-illustrative.
+The Groceries month, pace, left-to-spend and last-4-weeks figures are real for 9 Dec (data to
+7 Dec). The saved total and the week line are illustrative. Note how the month bar and the
+4-week line disagree: that's the point of showing both.
 
 ```
-Focus · Data to 7 Dec                                    Saved vs old normal  $1,140
+Focus · Data to 7 Dec                                       Saved vs old normal  $760
 ┌──────────────────────────────────────────────┐  ┌──────────────────────────────┐
-│ Groceries                       $93 of $2,200 │  │ Shopping          $173 of $800 │
-│ ▓░░░░░░░|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  │ ▓▓▓▓░░░|░░░░░░░░░░░░░░░░░░░░░ │
-│          ↑ pace for 7 Dec: $497               │  │ Under pace by $8               │
-│ This week  $93 of $497   (Mon–Sun)            │  │ This week  $40 of $181         │
-│ ▁▃▅▆▅▄▃  baseline ┄┄  target ──               │  │ ▇▅▆▄  incl. 1 one-off ($420)   │
+│ Groceries                       $93 of $2,200 │  │ Shopping       starts 1 Jan  │
+│ ▓░░░░░░░|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  │ Baseline $1,248 · target $800 │
+│ Under pace by $404                            │  │ December so far: $173         │
+│ Left: $2,107 · about $615 a week              │  │                              │
+│ Last 4 weeks  $3,336 · 18% above old normal   │  │                              │
+│ This week  $93 of $497 · 2 top-ups            │  │                              │
+│ ▁▃▅▆▅▄▃  baseline ┄┄  target ──               │  │                              │
 └──────────────────────────────────────────────┘  └──────────────────────────────┘
 ```
 
@@ -133,18 +201,27 @@ Per category card (`FocusCategoryCard`):
   (`target × dataThroughDay / daysInMonth`). The label reads "Under pace by $X" or
   "Over pace by $X". Use badges `accent` for under, `warn` for 0–15% over and `danger` for
   more than 15% over. Show the number in `font-mono`.
+- **Left to spend (new):** `target − spent`, and per week for the rest of the month:
+  `remaining × 7 / daysLeft`. This is the most useful number when you're standing in a shop.
+  When it's negative, say "Over by $X" and don't show a per-week figure.
+- **Last 4 weeks (new):** spend over the 28 days to data-through, against
+  `baseline × 28 / 30.4`. This smooths out stock-ups that land at the end of a month, which
+  is exactly what happened on 30 Nov.
 - **This week:** Monday to the data-through date. The weekly target is
-  `target × 7 / daysInMonth`, so it is a guide, not a second budget. A week that spans two
-  months uses the current month's target. This matters most for Groceries, which is a weekly
-  shop.
-- **Trend sparkline:** monthly spend from the 3 baseline months before the goal started up
-  to now, with the baseline drawn as a dashed line and the target as a solid one. Mark
-  incomplete months hollow. Use the shadcn `chart` already in the repo; check the
-  `dataviz` skill before writing chart code.
-- **One-off note:** "Includes 1 one-off ($420, Harvey Norman)". Move `oneOffs` and
-  `ONE_OFF_RULE` out of `src/lib/mcp/tools/category.ts` into
-  `src/lib/finance/one-offs.ts` so the MCP tool and the dashboard share one rule. One-offs
-  are labelled only; they still count toward the total.
+  `target × 7 / daysInMonth`, a guide rather than a second budget. A week that spans two
+  months uses the current month's target. For `lumpy` goals, add the number of top-ups this
+  week.
+- **Trend sparkline:** monthly spend from the 3 months before the goal started up to now,
+  with the baseline drawn as a dashed line and the target as a solid one. Incomplete months
+  are hollow. Tapping it opens the detail sheet (PR 3).
+- **Large purchases:**
+  - `one_off` style (Shopping): "Includes 1 one-off ($638, Spotlight)". Move `oneOffs` and
+    `ONE_OFF_RULE` out of `src/lib/mcp/tools/category.ts` into
+    `src/lib/finance/one-offs.ts`, so the MCP tool and the dashboard share one rule.
+  - `lumpy` style (Groceries): no one-off labels. A note like "Big shop on 30 Nov ($1,757)
+    is in the last 4 weeks" if a big shop happened in the last 4 weeks but before this month.
+- **Goal starting later:** if `started_on` is in the future, show baseline, target and start
+  date, plus this month's spend so far, so the first month isn't a surprise.
 
 Section header (`FocusSection`):
 
@@ -154,37 +231,118 @@ Section header (`FocusSection`):
   month", labelled as an estimate and excluded from the total.
 - **Data to {date}** freshness label, as above.
 
-Deliberately left out of v1 (all in the roadmap plan, to follow in a later PR once the core
-has been used for a few weeks): on-target week streaks, the first-month-under-target
-celebration state, and stepped targets.
+### Shop classification (used by PR 2 and PR 3)
+
+For `lumpy` goals, split debits into **big shops** and **top-ups**:
+
+- Big shop: at least the larger of $200 and 2.5× the category's median debit over the
+  baseline months. In November that catches the Costco and Pak'nSave shops and leaves
+  Woolworths runs as top-ups.
+- Top-up: everything else.
+- One pure function, `classifyShops(debits, baselineDebits)`, in `focus-calc.ts`. The
+  threshold is shown in the detail sheet ("Big shop = $200 or more") so it isn't a black box.
 
 ### Code shape
 
-| File                                                     | Role                                                                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/lib/finance/focus-calc.ts`                          | Pure functions: `paceFor`, `weekToDate`, `monthlySeries`, `savedVsBaseline`, `dataThrough`. No I/O.                |
-| `src/lib/finance/one-offs.ts`                            | Moved one-off rule (MCP tool imports it from here).                                                                |
-| `src/lib/queries/focus.ts`                               | Loads active goals, plus one `getFinancialSnapshot` from the earliest needed month to today, and calls focus-calc. |
-| `src/components/dashboard/focus/FocusSection.tsx`        | Server component: header and grid. Renders nothing when there are no goals.                                        |
-| `src/components/dashboard/focus/FocusCategoryCard.tsx`   | Bar, week line and one-off note.                                                                                   |
-| `src/components/dashboard/focus/FocusTrendSparkline.tsx` | Client chart component.                                                                                            |
-| `src/components/dashboard/focus/FocusPastMonthRow.tsx`   | The compact past-month variant.                                                                                    |
-| `src/app/(app)/dashboard/DashboardContent.tsx`           | Render `<FocusSection month={month} />` above the KPI grid, with its own `Suspense` skeleton.                      |
+| File                                                     | Role                                                                                                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/finance/focus-calc.ts`                          | Pure functions: `paceFor`, `leftToSpend`, `rolling28`, `weekToDate`, `monthlySeries`, `savedVsBaseline`, `dataThrough`, `classifyShops`. No I/O. |
+| `src/lib/finance/one-offs.ts`                            | Moved one-off rule (the MCP tool imports it from here).                                                                                          |
+| `src/lib/queries/focus.ts`                               | Loads active goals, plus one `getFinancialSnapshot` from the earliest needed month to today, and calls focus-calc.                               |
+| `src/components/dashboard/focus/FocusSection.tsx`        | Server component: header and grid. Renders nothing when there are no goals.                                                                      |
+| `src/components/dashboard/focus/FocusCategoryCard.tsx`   | Bar, left to spend, week, rolling 4 weeks and large-purchase note.                                                                               |
+| `src/components/dashboard/focus/FocusTrendSparkline.tsx` | Client chart component.                                                                                                                          |
+| `src/components/dashboard/focus/FocusPastMonthRow.tsx`   | The compact past-month variant.                                                                                                                  |
+| `src/app/(app)/dashboard/DashboardContent.tsx`           | Render `<FocusSection month={month} />` above the KPI grid, with its own `Suspense` skeleton.                                                    |
 
 All spending figures use the existing rules (`expenseCents`): refunds reduce spend,
-transfers are excluded, everything is integer cents in Pacific/Auckland dates. Keep each
-component under about 150 lines.
+transfers are excluded, and everything is integer cents in Pacific/Auckland dates. Keep each
+component under about 150 lines. Check the `dataviz` skill before writing chart code.
 
-### Tests (`tests/focus.test.cjs`, run by `pnpm test`)
+## PR 3: trend over time (detail sheet)
+
+Tapping a focus card opens a `Sheet` (full screen on mobile) for that category. This is the
+"graph showing the change over time".
+
+1. **Monthly trend, up to 18 months** (data goes back to Oct 2025). Stacked bars per month:
+   for `lumpy` goals big shops and top-ups, for `one_off` goals everyday spend and one-offs.
+   Reference lines for the baseline (dashed) and the target (solid). A vertical marker shows
+   when the goal started, so before and after are easy to compare. Incomplete months are
+   hatched or hollow and say so in the tooltip.
+2. **Weekly line, last 16 weeks:** spend per Mon–Sun week with the weekly target line. For
+   Groceries this is the clearest view of whether the habit is changing, because it isn't
+   affected by when the month ends. Also show a 4-week moving average.
+3. **Where it goes:** brands for this month vs the old normal (using PR 0), with trip
+   counts and the average spend per trip, e.g. "Woolworths: 13 trips, $62 average".
+4. **Habit stats** for `lumpy` goals: top-ups per week and the average top-up, now vs the
+   baseline months. "Top-ups: 3.0 a week → 1.8" is the kind of progress that motivates
+   even before the total moves.
+
+Data: one snapshot from `min(started_on − 12 months, earliest data)` to today, reusing
+`monthlySeries` and `classifyShops`. Load it only when the sheet opens (a server action), so
+the dashboard stays fast.
+
+## PR 4: notifications and the weekly email
+
+This extends the push evaluator (`docs/work/2026-12-07-notifications-push-events.md`)
+with the same `notification_events` dedupe and the same gate. **`PUSH_NOTIFICATIONS_ENABLED`
+stays false until the live bank feed is confirmed** (CLAUDE.md), so this PR ships turned
+off. All text is built from numbers, with no AI on this path.
+
+| Event                     | When                                                                               | Example                                                                    | Dedupe key                    |
+| ------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
+| `focus_after_spend` (new) | A bank-feed transaction lands in a focus category, at most once a day per category | "Groceries: $86 at Woolworths. $1,240 left this month, about $410 a week." | category + date               |
+| `focus_weekly`            | Sunday at 5pm, before the week's shopping                                          | "Last week: groceries $540 of $497, 3 top-ups. This week's guide: $480."   | household + ISO week          |
+| `focus_pace`              | A focus category is more than 15% over pace, at most once a week                   | "Shopping is $180 over pace for 12 Dec."                                   | category + ISO week           |
+| `focus_win`               | A month closes under target, or the saved total passes $500, $1,000, $2,500…       | "November groceries: $2,150, $918 under your old normal."                  | category + month or milestone |
+
+- `focus_after_spend` is the strongest of these: feedback while you still remember the shop.
+  It needs settled bank transactions, so it only works once sync is live. Settled
+  transactions arrive a day or two late, so keep the message factual about the date.
+- Both of you receive these by default. Per-person, per-type opt-out uses the shared
+  `notification_prefs` model when it lands.
+- Never send a win or milestone when coverage is incomplete.
+- The weekly email (behind `WEEKLY_EMAIL_ENABLED`, still false) gets a Focus block with the
+  same numbers as `focus_weekly`.
+
+## PR 5: Claude awareness
+
+- Chat context and the monthly summary include active focus goals (baseline, target, pace,
+  rolling 4 weeks and top-up stats), so "how are we going on groceries?" is answered against
+  the goal.
+- The MCP connector's budget-vs-actual and category-detail tools report focus goals
+  (read-only). Category detail should use `classifyShops` for `lumpy` goals instead of
+  calling big shops one-offs.
+
+## Considered and left for later
+
+| Idea                                                 | Verdict                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Planned purchases** for Shopping                   | Strong, but later. Mark a transaction "planned" (Christmas, a birthday, school uniforms) so it counts toward the total but not toward pace warnings. It needs a schema change and a UI on the transaction row. Revisit after one month of a Shopping goal. Starting Shopping on 1 Jan avoids the Christmas problem for now. |
+| Streaks and celebrations                             | After PR 2 has been used for a few weeks. Weekly on-target streaks for Groceries and a "first month under target" state. They're only rewarding once the numbers are trusted.                                                                                                                                               |
+| Stepped targets ($2,800 → $2,500 → $2,200)           | Already possible by hand: edit the target each month (a versioned row). Automate it only if editing becomes a chore.                                                                                                                                                                                                        |
+| Cap history (old slice 0)                            | Still useful for Budgets and the connector. It's no longer blocking.                                                                                                                                                                                                                                                        |
+| NZ benchmarks (Stats NZ HES) on the chart            | No. The categories don't match, and a line saying "the average household spends less" is discouraging rather than useful.                                                                                                                                                                                                   |
+| Wishlist or cooling-off period for Shopping          | Out of scope. It doesn't work from bank data. Better handled by a shared note or list outside Tide.                                                                                                                                                                                                                         |
+| Points, badges, leaderboards, per-person attribution | Out of scope, as in the roadmap plan.                                                                                                                                                                                                                                                                                       |
+
+## Tests (`tests/focus.test.cjs`, run by `pnpm test`)
 
 - Pace uses data-through, not today. A stale feed produces the "waiting" state, not "under pace".
+- Left to spend per week with 0, 1 and many days left, and when already over.
+- Rolling 28 days across a month boundary (the 30 Nov stock-up counts in early December).
 - Weekly window: Monday start, crossing a month boundary, a short first week.
+- `classifyShops` with November's groceries: Costco and the Pak'nSave shops are big, and
+  Woolworths runs are top-ups.
 - Baseline median excludes partial, gap and current months, and errors under 3 months.
-- Saved total counts only complete months since `started_on` and can go negative.
+- Saved total counts only complete months since `started_on`, can go negative, and ignores a
+  goal that hasn't started.
 - Target change: a past month reads the goal row that was active then.
 - Refunds in a focus category reduce spend, and transfers are ignored.
 - One-off rule: existing MCP tests still pass after the move.
+- `brandOf`: each prefix and the fallback.
 - `mcp-database.test.cjs` covers the new table's OAuth triggers.
+- PR 4: dedupe keys, no wins on incomplete coverage, and nothing sent while the flag is off.
 
 ## Before using it: data hygiene (no code)
 
@@ -195,21 +353,17 @@ baseline is frozen at creation:
 - Move The Meadows Centre payments from Other to Childcare.
 - Fix the 7 uncategorised December transactions.
 
-None of these touch Groceries or Shopping directly, but they keep the dashboard totals around
-the section believable.
-
 ## Decisions for Peter and Megan
 
-1. **Placement:** top of `/dashboard` (recommended), or a separate `/focus` page?
+1. **Placement:** top of `/dashboard` with a detail sheet (recommended), or a separate
+   `/focus` page?
 2. **Targets on the goal, not the cap:** this drops cap history from the critical path.
    Recommended.
-3. **Which categories:** Groceries and Shopping only, or include Dining & Takeaways from the
-   start?
+3. **Start dates:** Groceries now and Shopping on 1 January (recommended, because of
+   Christmas)? Dining & Takeaways too?
 4. **Baseline:** median of the last 6 complete months (recommended), or mean?
-5. **Targets:** start at the current caps ($2,200 groceries, $800 shopping), or set them on
-   the day you start?
-
-## Out of scope for these two PRs
-
-Notifications and the weekly-email section (slice 3), chat, summary and MCP awareness
-(slice 4), cap history (slice 0), streaks and celebrations, and per-person attribution.
+5. **Targets:** start at the current caps ($2,200 groceries, $800 shopping)? Both are well
+   below the old normal ($3,068 and $1,248). A first step of about $2,600 and $1,000 may be
+   easier to hit and build momentum from.
+6. **Notifications:** is "after every focus purchase, at most once a day" welcome or too
+   much? It can be opt-in instead of on by default.
