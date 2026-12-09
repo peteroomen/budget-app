@@ -145,11 +145,15 @@ test('recap JSON must have a renderable structure', () => {
     vsLastMonthNote: null,
     notablePatterns: [],
   }
-  assert.deepEqual(parseSummary(JSON.stringify(valid)), valid)
+  // A recap without focus goals (or from before focusNote existed) reads as focusNote null.
+  assert.deepEqual(parseSummary(JSON.stringify(valid)), { ...valid, focusNote: null })
+  const focus = { ...valid, focusNote: 'Groceries came in under target.' }
+  assert.deepEqual(parseSummary(JSON.stringify(focus)), focus)
   for (const invalid of [
     null,
     {},
     { ...valid, notablePatterns: 'wrong' },
+    { ...valid, focusNote: 12 },
     { ...valid, overBudgetCategories: [{ category: 12, note: 'x' }] },
   ])
     assert.throws(() => parseSummary(JSON.stringify(invalid)))

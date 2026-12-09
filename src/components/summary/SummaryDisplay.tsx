@@ -1,6 +1,7 @@
 import { SparklesIcon } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { SummaryContext } from '@/lib/queries/summary'
+import { SummaryFocusCard } from './SummaryFocusCard'
 
 import type { MonthlySummaryJSON } from '@/lib/finance/summary-schema'
 export type { MonthlySummaryJSON } from '@/lib/finance/summary-schema'
@@ -122,6 +123,8 @@ export function SummaryDisplay({ summary, ctx }: SummaryDisplayProps) {
           {summary.headline}
         </p>
       </div>
+
+      {summary.focusNote && <SummaryFocusCard note={summary.focusNote} goals={ctx.focusGoals} />}
 
       {/* Spend overview + vs last month */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

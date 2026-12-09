@@ -54,6 +54,16 @@ require.cache[snapshotPath] = {
     },
   },
 }
+// Focus goals and accounts are read with the session client too: stub them the same way.
+let focusRows = []
+const mock = (file, exports) => {
+  const p = path.resolve(file)
+  require.cache[p] = { id: p, filename: p, loaded: true, exports }
+}
+mock('src/lib/queries/focus.ts', { getFocusGoals: async () => focusRows })
+mock('src/lib/queries/accounts.ts', {
+  getAccounts: async () => [{ id: 'anz', name: 'ANZ', type: 'spending' }],
+})
 const { getDashboardData } = require('../src/lib/queries/dashboard.ts')
 const { getBudgetsWithActuals } = require('../src/lib/queries/budgets.ts')
 const { getSummaryContext } = require('../src/lib/queries/summary.ts')
@@ -114,5 +124,75 @@ test('recap and chat receive stale-feed warnings from their financial snapshot',
     assert.match(formatChatContext(await getChatContext('2026-05')), /ANZ: Paused/)
   } finally {
     bankLinks = []
+  }
+})
+
+const focusGoal = (extra = {}) => ({
+  id: 'goal-1',
+  household_id: 'house',
+  category_id: e.id,
+  baseline_cents: 100000,
+  baseline_months: ['2026-03', '2026-04'],
+  target_cents: 80000,
+  style: 'lumpy',
+  started_on: '2026-05-01',
+  ended_on: null,
+  created_by: 'u',
+  created_at: '2026-05-01T00:00:00Z',
+  ...extra,
+})
+
+test('recap: focus goal results are in the data and the prompt, and a partial month is no win', async () => {
+  const { buildSummaryPrompt } = require('../src/lib/queries/summary.ts')
+  assert.deepEqual((await getSummaryContext('2026-05')).focusGoals, [])
+  assert.doesNotMatch(buildSummaryPrompt(await getSummaryContext('2026-05')), /Focus goals/)
+  focusRows = [focusGoal()]
+  try {
+    const ctx = await getSummaryContext('2026-05')
+    const [groceries] = ctx.focusGoals
+    assert.equal(groceries.category, 'Groceries')
+    assert.equal(groceries.actual_cents, 90000)
+    assert.equal(groceries.vs_target_cents, 10000)
+    assert.equal(groceries.vs_baseline_cents, -10000)
+    // Every May row is on the 1st: the statement looks partial, so this is not a result.
+    assert.equal(groceries.complete, false)
+    assert.equal(groceries.result, 'incomplete')
+    const prompt = buildSummaryPrompt(ctx)
+    assert.match(prompt, /Focus goals/)
+    assert.match(
+      prompt,
+      /- Groceries: \$900\.00 vs target \$800\.00 .*incomplete data, not a result/
+    )
+    assert.match(prompt, /"focusNote": "1-2 sentences per focus goal/)
+  } finally {
+    focusRows = []
+  }
+})
+
+test('chat: the focus block appears for active goals, says when data is stale, and is omitted without goals', async () => {
+  const { currentMonth } = require('../src/lib/utils/month.ts')
+  const month = currentMonth()
+  const without = await getChatContext(month)
+  assert.equal(without.focus, null)
+  assert.doesNotMatch(formatChatContext(without), /Focus goals/)
+  focusRows = [focusGoal()]
+  try {
+    const ctx = await getChatContext(month)
+    assert.ok(ctx.focus && 'view' in ctx.focus)
+    const text = formatChatContext(ctx)
+    assert.match(text, /## Focus goals/)
+    assert.match(text, /### Groceries \(lumpy: big shops \+ top-ups\)/)
+    assert.match(
+      text,
+      /Old normal \$1,000\/month \(median of 2026-03, 2026-04\)\. Target \$800\/month/
+    )
+    // The fixture's latest transaction is in May: months old, so pace is withheld.
+    assert.match(text, /Data to 2026-05-01 \(\d+ days before today\): STALE/)
+    assert.match(text, /pace withheld \(stale data\)/)
+    // An ended goal is not shown.
+    focusRows = [focusGoal({ ended_on: '2026-06-01' })]
+    assert.doesNotMatch(formatChatContext(await getChatContext(month)), /Focus goals/)
+  } finally {
+    focusRows = []
   }
 })
