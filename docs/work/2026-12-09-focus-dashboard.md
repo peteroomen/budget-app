@@ -3,7 +3,7 @@
 **Date:** 2026-12-09 (revised the same day with additions)
 **Roadmap:** "Next enhancements" item 8. This plan details all slices of
 `docs/work/2026-12-09-focus-categories.md` and reorders them.
-**Status:** plan for review. Nothing is built yet.
+**Status:** approach agreed 2026-12-09 (see Decisions). Nothing is built yet.
 
 ## Goal
 
@@ -39,6 +39,10 @@ What this means for the design:
   The 4 weeks to 7 Dec tell the real story: **$3,336, 18% above the old normal**. The
   calendar month alone makes November look terrible and December look brilliant. The fix:
   a **rolling 4-week** figure next to the month figure.
+- **The cause is payday.** You do a big shop as soon as you're paid at the end of the month,
+  so some calendar months get two payday shops and some get none. Any single month is
+  noisy. As well as the rolling 4 weeks, show a **3-month average**, which absorbs the
+  extra shop (see PR 2).
 - **The one-off rule is wrong for Groceries.** It flags the Costco and Pak'nSave big shops
   as one-offs, but they're the main pattern, not exceptions. For Groceries, show **big shops
   vs top-ups** instead of one-off labels. Keep one-off labels for Shopping.
@@ -82,20 +86,20 @@ spending accounts. Don't measure it against today.
   replace "ahead of pace" wording with a neutral "waiting for recent transactions" note.
 - When coverage is incomplete (`coverage.complete === false`), never show a win, streak or
   celebration for the affected period. Show "incomplete" instead.
-- Notifications (PR 4) need the live bank feed. Until then, the dashboard is the only
-  surface.
+- The live bank feed was confirmed on 2026-12-09, so notifications (PR 4) can use settled
+  bank transactions as they arrive.
 
 ## Build order
 
-| PR  | Branch                        | What                                                                 | Needs        |
-| --- | ----------------------------- | -------------------------------------------------------------------- | ------------ |
-| 0   | `fix/merchant-brand-grouping` | Group truncated store names into brands for display                  | —            |
-| 1   | `feature/focus-goals`         | `focus_goals` table, baseline, Focus switch on Budgets               | —            |
-| 2   | `feature/focus-dashboard`     | Dashboard section: pace, left per week, week, rolling 4 weeks, saved | 1            |
-| 3   | `feature/focus-trend`         | Detail sheet: 12-month trend chart and shop breakdown                | 0, 2         |
-| 4   | `feature/focus-notifications` | Push events and a weekly email focus section, behind existing flags  | 2, live feed |
-| 5   | `feature/focus-claude`        | Chat, monthly summary and MCP know about focus goals                 | 1            |
-| —   | later                         | Cap history (the old slice 0), planned purchases, streaks            | see below    |
+| PR  | Branch                        | What                                                                  | Needs     |
+| --- | ----------------------------- | --------------------------------------------------------------------- | --------- |
+| 0   | `fix/merchant-brand-grouping` | Group truncated store names into brands for display                   | —         |
+| 1   | `feature/focus-goals`         | `focus_goals` table, baseline, Focus switch on Budgets                | —         |
+| 2   | `feature/focus-dashboard`     | Dashboard section: pace, left per week, week, rolling averages, saved | 1         |
+| 3   | `feature/focus-trend`         | Detail sheet: 12-month trend chart and shop breakdown                 | 0, 2      |
+| 4   | `feature/focus-notifications` | Push events and a weekly email focus section                          | 2         |
+| 5   | `feature/focus-claude`        | Chat, monthly summary and MCP know about focus goals                  | 1         |
+| —   | later                         | Cap history (the old slice 0), planned purchases, streaks             | see below |
 
 PRs 0 and 1 can run in parallel. PR 2 is the first one you'd notice day to day.
 
@@ -116,18 +120,22 @@ and duplicate checks depend on them.
 
 ## PR 1: focus goals (data and settings)
 
-### Proposed change from the roadmap plan: targets live on the goal, not the cap
+### Change from the roadmap plan: targets live on the goal, not the cap (agreed)
 
 The roadmap plan makes cap history a prerequisite, because changing a standing cap rewrites
 past months. If the focus **target is stored on the goal row** and is versioned, the
 dashboard never reads cap history:
 
-- A new goal's target defaults to the current cap (or 85% of the baseline if there is no cap).
+- A new goal's target defaults to **85% of the baseline, rounded down to $100**. That gives
+  $2,600 for Groceries and $1,000 for Shopping, the starting targets agreed on 2026-12-09.
+- So that the Budgets page doesn't show a different number, the sheet has an "Also set the
+  budget cap to this" option, ticked by default. It writes the standing cap through the
+  existing budget action, from the UI (not chat, so ADR 006 is unaffected).
 - Editing a target **ends the current goal row and starts a new one** from today. A past
   month is then judged by the row that was active in it.
 
 Cap history is still worth doing for the Budgets page and the MCP connector, but it no longer
-blocks this work. **Decision needed.**
+blocks this work.
 
 ### Migration: `focus_goals`
 
@@ -140,7 +148,7 @@ blocks this work. **Decision needed.**
 | baseline_months | text[]      | The `YYYY-MM` months the baseline used (for display)       |
 | target_cents    | integer     | > 0                                                        |
 | style           | text        | `'lumpy'` (big shops vs top-ups) or `'one_off'`; see below |
-| started_on      | date        | Pacific/Auckland date, can be in the future (1 Jan)        |
+| started_on      | date        | Pacific/Auckland date; may be in the future                |
 | ended_on        | date null   | Null = active                                              |
 | created_by      | uuid        | FK → auth.users                                            |
 | created_at      | timestamptz | `now()`                                                    |
@@ -178,21 +186,23 @@ blocks this work. **Decision needed.**
 
 ### Layout (mobile first, one card per focus category)
 
-The Groceries month, pace, left-to-spend and last-4-weeks figures are real for 9 Dec (data to
-7 Dec). The saved total and the week line are illustrative. Note how the month bar and the
-4-week line disagree: that's the point of showing both.
+Figures are real for 9 Dec (data to 7 Dec), with the agreed targets of $2,600 and $1,000.
+The week line and the saved total are illustrative. The month bar and the rolling figures
+disagree on purpose: the month looks great because of the 30 Nov payday shop, while the
+rolling figures show where spending really is.
 
 ```
-Focus · Data to 7 Dec                                       Saved vs old normal  $760
-┌──────────────────────────────────────────────┐  ┌──────────────────────────────┐
-│ Groceries                       $93 of $2,200 │  │ Shopping       starts 1 Jan  │
-│ ▓░░░░░░░|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  │ Baseline $1,248 · target $800 │
-│ Under pace by $404                            │  │ December so far: $173         │
-│ Left: $2,107 · about $615 a week              │  │                              │
-│ Last 4 weeks  $3,336 · 18% above old normal   │  │                              │
-│ This week  $93 of $497 · 2 top-ups            │  │                              │
-│ ▁▃▅▆▅▄▃  baseline ┄┄  target ──               │  │                              │
-└──────────────────────────────────────────────┘  └──────────────────────────────┘
+Focus · Data to 7 Dec                       Saved vs old normal: first result on 1 Jan
+┌──────────────────────────────────────────────┐  ┌──────────────────────────────────┐
+│ Groceries                       $93 of $2,600│  │ Shopping         $173 of $1,000  │
+│ ▓░░░░░░░|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  │ ▓▓▓▓▓▓░|░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ Under pace by $494                           │  │ Under pace by $53                │
+│ Left: $2,507 · about $730 a week             │  │ Left: $827 · about $240 a week   │
+│ Last 4 weeks  $3,336 · 18% above old normal  │  │ Last 4 weeks  $2,140 · 86% above │
+│ 3-month avg   $3,340 ·  9% above old normal  │  │ 3-month avg   $1,583 · 27% above │
+│ This week  $93 of $587 · 2 top-ups           │  │ Incl. one-off: Spotlight $638    │
+│ ▁▃▅▆▅▄▃  baseline ┄┄  target ──              │  │ ▃▅▇▄  baseline ┄┄  target ──     │
+└──────────────────────────────────────────────┘  └──────────────────────────────────┘
 ```
 
 Per category card (`FocusCategoryCard`):
@@ -207,6 +217,9 @@ Per category card (`FocusCategoryCard`):
 - **Last 4 weeks (new):** spend over the 28 days to data-through, against
   `baseline × 28 / 30.4`. This smooths out stock-ups that land at the end of a month, which
   is exactly what happened on 30 Nov.
+- **3-month average (new):** the mean of the last 3 complete calendar months, against the
+  baseline. Payday shops move between months, and an average over 3 months absorbs that.
+  Incomplete months are skipped, and the label names the months used in a tooltip.
 - **This week:** Monday to the data-through date. The weekly target is
   `target × 7 / daysInMonth`, a guide rather than a second budget. A week that spans two
   months uses the current month's target. For `lumpy` goals, add the number of top-ups this
@@ -222,11 +235,18 @@ Per category card (`FocusCategoryCard`):
     is in the last 4 weeks" if a big shop happened in the last 4 weeks but before this month.
 - **Goal starting later:** if `started_on` is in the future, show baseline, target and start
   date, plus this month's spend so far, so the first month isn't a surprise.
+- **Step-down suggestion (new):** when the last 2 complete months were both under target,
+  the card offers "Under target twice in a row. Lower it to $X?", where X is the higher of
+  the two months rounded up to $50. One tap opens the target sheet with X filled in. This is
+  how targets roll back over time. It never appears on incomplete data.
 
 Section header (`FocusSection`):
 
 - **Saved vs old normal** (`font-display` hero number): the sum over **complete months since
-  each goal started** of `baseline − actual`. Show it honestly when it's negative: "$210 above
+  each goal started** of `baseline − actual`. The month a goal starts in counts in full, so
+  December 2026 (Christmas food) is the first month and will probably be above the old
+  normal. That's accepted, and payday lumps even out as months add up. Until the first
+  month closes, the header says "first result on {date}". Show it honestly when it's negative: "$210 above
   old normal so far". The current month shows separately as "On track to save about $X this
   month", labelled as an estimate and excluded from the total.
 - **Data to {date}** freshness label, as above.
@@ -266,7 +286,8 @@ Tapping a focus card opens a `Sheet` (full screen on mobile) for that category. 
 
 1. **Monthly trend, up to 18 months** (data goes back to Oct 2025). Stacked bars per month:
    for `lumpy` goals big shops and top-ups, for `one_off` goals everyday spend and one-offs.
-   Reference lines for the baseline (dashed) and the target (solid). A vertical marker shows
+   A **3-month rolling average line** over the bars smooths out payday shops. Reference
+   lines for the baseline (dashed) and the target (solid). A vertical marker shows
    when the goal started, so before and after are easy to compare. Incomplete months are
    hatched or hollow and say so in the tooltip.
 2. **Weekly line, last 16 weeks:** spend per Mon–Sun week with the weekly target line. For
@@ -285,9 +306,12 @@ the dashboard stays fast.
 ## PR 4: notifications and the weekly email
 
 This extends the push evaluator (`docs/work/2026-12-07-notifications-push-events.md`)
-with the same `notification_events` dedupe and the same gate. **`PUSH_NOTIFICATIONS_ENABLED`
-stays false until the live bank feed is confirmed** (CLAUDE.md), so this PR ships turned
-off. All text is built from numbers, with no AI on this path.
+with the same `notification_events` dedupe. Focus events need no flag of their own: they go
+out whenever push is on. The live bank feed was confirmed on 2026-12-09, which was the
+condition for push, so push itself is switched on with the activation steps in
+`docs/push-setup.md` (Peter generates the VAPID keys, sets the env vars in Vercel and sets
+`PUSH_NOTIFICATIONS_ENABLED=true`). That can happen before this PR. All text is built from
+numbers, with no AI on this path.
 
 | Event                     | When                                                                               | Example                                                                    | Dedupe key                    |
 | ------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
@@ -297,11 +321,13 @@ off. All text is built from numbers, with no AI on this path.
 | `focus_win`               | A month closes under target, or the saved total passes $500, $1,000, $2,500…       | "November groceries: $2,150, $918 under your old normal."                  | category + month or milestone |
 
 - `focus_after_spend` is the strongest of these: feedback while you still remember the shop.
-  It needs settled bank transactions, so it only works once sync is live. Settled
-  transactions arrive a day or two late, so keep the message factual about the date.
+  It's **on by default** (agreed). Settled transactions arrive a day or two late, so the
+  message names the purchase date.
 - Both of you receive these by default. Per-person, per-type opt-out uses the shared
   `notification_prefs` model when it lands.
 - Never send a win or milestone when coverage is incomplete.
+- When a `focus_win` follows a second month under target, it carries the step-down
+  suggestion and links to the target sheet.
 - The weekly email (behind `WEEKLY_EMAIL_ENABLED`, still false) gets a Focus block with the
   same numbers as `focus_weekly`.
 
@@ -316,21 +342,26 @@ off. All text is built from numbers, with no AI on this path.
 
 ## Considered and left for later
 
-| Idea                                                 | Verdict                                                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Planned purchases** for Shopping                   | Strong, but later. Mark a transaction "planned" (Christmas, a birthday, school uniforms) so it counts toward the total but not toward pace warnings. It needs a schema change and a UI on the transaction row. Revisit after one month of a Shopping goal. Starting Shopping on 1 Jan avoids the Christmas problem for now. |
-| Streaks and celebrations                             | After PR 2 has been used for a few weeks. Weekly on-target streaks for Groceries and a "first month under target" state. They're only rewarding once the numbers are trusted.                                                                                                                                               |
-| Stepped targets ($2,800 → $2,500 → $2,200)           | Already possible by hand: edit the target each month (a versioned row). Automate it only if editing becomes a chore.                                                                                                                                                                                                        |
-| Cap history (old slice 0)                            | Still useful for Budgets and the connector. It's no longer blocking.                                                                                                                                                                                                                                                        |
-| NZ benchmarks (Stats NZ HES) on the chart            | No. The categories don't match, and a line saying "the average household spends less" is discouraging rather than useful.                                                                                                                                                                                                   |
-| Wishlist or cooling-off period for Shopping          | Out of scope. It doesn't work from bank data. Better handled by a shared note or list outside Tide.                                                                                                                                                                                                                         |
-| Points, badges, leaderboards, per-person attribution | Out of scope, as in the roadmap plan.                                                                                                                                                                                                                                                                                       |
+| Idea                                                 | Verdict                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Planned purchases** for Shopping                   | Strong, but later. Mark a transaction "planned" (Christmas, a birthday, school uniforms) so it counts toward the total but not toward pace warnings. It needs a schema change and a UI on the transaction row. Revisit after a month or two of goals; December's Christmas spend is accepted as over. |
+| Streaks and celebrations                             | After PR 2 has been used for a few weeks. Weekly on-target streaks for Groceries and a "first month under target" state. They're only rewarding once the numbers are trusted.                                                                                                                         |
+| Stepped targets ($2,800 → $2,500 → $2,200)           | Covered by the step-down suggestion in PR 2 and editing the target (a versioned row). No fixed schedule.                                                                                                                                                                                              |
+| Pay-cycle months (payday to payday)                  | Would fit how you shop, but every other page uses calendar months. The 3-month average and rolling 4 weeks cover the problem; revisit if they don't.                                                                                                                                                  |
+| Cap history (old slice 0)                            | Still useful for Budgets and the connector. It's no longer blocking.                                                                                                                                                                                                                                  |
+| NZ benchmarks (Stats NZ HES) on the chart            | No. The categories don't match, and a line saying "the average household spends less" is discouraging rather than useful.                                                                                                                                                                             |
+| Wishlist or cooling-off period for Shopping          | Out of scope. It doesn't work from bank data. Better handled by a shared note or list outside Tide.                                                                                                                                                                                                   |
+| Points, badges, leaderboards, per-person attribution | Out of scope, as in the roadmap plan.                                                                                                                                                                                                                                                                 |
 
 ## Tests (`tests/focus.test.cjs`, run by `pnpm test`)
 
 - Pace uses data-through, not today. A stale feed produces the "waiting" state, not "under pace".
 - Left to spend per week with 0, 1 and many days left, and when already over.
 - Rolling 28 days across a month boundary (the 30 Nov stock-up counts in early December).
+- 3-month average skips incomplete months and uses complete months only.
+- Step-down suggestion: shown after 2 complete months under target, rounded up to $50,
+  hidden on incomplete data.
+- Default target: 85% of baseline rounded down to $100 ($3,068 → $2,600, $1,248 → $1,000).
 - Weekly window: Monday start, crossing a month boundary, a short first week.
 - `classifyShops` with November's groceries: Costco and the Pak'nSave shops are big, and
   Woolworths runs are top-ups.
@@ -342,7 +373,7 @@ off. All text is built from numbers, with no AI on this path.
 - One-off rule: existing MCP tests still pass after the move.
 - `brandOf`: each prefix and the fallback.
 - `mcp-database.test.cjs` covers the new table's OAuth triggers.
-- PR 4: dedupe keys, no wins on incomplete coverage, and nothing sent while the flag is off.
+- PR 4: dedupe keys, no wins on incomplete coverage, and nothing sent while push is off.
 
 ## Before using it: data hygiene (no code)
 
@@ -353,17 +384,18 @@ baseline is frozen at creation:
 - Move The Meadows Centre payments from Other to Childcare.
 - Fix the 7 uncategorised December transactions.
 
-## Decisions for Peter and Megan
+## Decisions (agreed 2026-12-09)
 
-1. **Placement:** top of `/dashboard` with a detail sheet (recommended), or a separate
-   `/focus` page?
-2. **Targets on the goal, not the cap:** this drops cap history from the critical path.
-   Recommended.
-3. **Start dates:** Groceries now and Shopping on 1 January (recommended, because of
-   Christmas)? Dining & Takeaways too?
-4. **Baseline:** median of the last 6 complete months (recommended), or mean?
-5. **Targets:** start at the current caps ($2,200 groceries, $800 shopping)? Both are well
-   below the old normal ($3,068 and $1,248). A first step of about $2,600 and $1,000 may be
-   easier to hit and build momentum from.
-6. **Notifications:** is "after every focus purchase, at most once a day" welcome or too
-   much? It can be opt-in instead of on by default.
+1. **Placement:** top of `/dashboard`, with a detail sheet per category.
+2. **Targets live on the goal**, versioned, with an option to keep the budget cap in step.
+3. **Start dates:** Groceries and Shopping both start now (December). December will be over
+   (Christmas food, November's stock-up), and that's accepted.
+4. **Old normal:** the median of the last 6 complete months.
+5. **Targets:** $2,600 for Groceries and $1,000 for Shopping, then roll them back. The
+   step-down suggestion prompts when two months in a row come in under.
+6. **After-purchase notifications:** on by default.
+7. **Rolling averages:** rolling 4 weeks and a 3-month average on the card, and a 3-month
+   rolling line on the trend chart, to absorb payday shops.
+8. **Live bank feed:** confirmed 2026-12-09. Focus notifications need no extra flag.
+
+Still open: whether to add Dining & Takeaways as a third goal.
