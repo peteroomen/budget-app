@@ -391,9 +391,22 @@ Use the app for 1–2 months as-is. If the duplicate-page friction is felt in pr
 
 ## Next enhancements — approved sequence
 
+### Up next — Scan grocery receipts
+
+Turn one supermarket charge into an itemised breakdown without counting the spend twice. Start with a phone photo of a PAK’nSAVE, Woolworths (Countdown) or Costco NZ receipt. No loyalty card or retailer app required.
+
+- [ ] **Capture and review.** Extract store, date, total, products, quantities, weights, prices and discounts. Show the photo beside editable lines. Flag uncertain readings and any difference between the line sum and the printed total, in cents.
+- [ ] **Match the bank charge.** Suggest an existing household transaction by merchant, amount and date. Let the user confirm, correct or leave it unmatched. Detect repeat scans. Keep the bank transaction as the sole source for spending totals and preserve manual categories.
+- [ ] **Use confirmed items.** Show food versus household supplies and unit price changes in Tide. Extend the read-only MCP connector with household-scoped item summaries and coverage, so answers distinguish scanned purchases from total grocery spend. Keep receipt images, loyalty IDs and payment details out of tool responses.
+- [ ] **Validate the first release.** Test a sample from each retailer, a weighted item, a discount, duplicate scans, ambiguous matches and cross-household access. Confirm that totals stay unchanged after linking or unlinking.
+
+Consider Paperless-ngx for OCR and archiving after testing the photo flow. Require explicit opt-in before sending images to a hosted model.
+
+### Other roadmap items
+
 1. **Reliability — merged in PR #40.** Atomic imports, household isolation, consistent totals and protected manual choices. Production migration status still needs verification.
 2. **ANZ automatic imports — merged in PR #41; live sync stays off (`BANK_SYNC_ENABLED=false`) until production activation (`docs/anz-setup.md`).** Akahu Personal App, explicit account mapping, settled transactions, resumable daily imports, correction/deletion reconciliation and visible bank-data freshness. CSV/PDF remains available. Live credentials and consent are deployment steps.
-3. **Claude connector (read-only MCP server) — NEXT, approved 2026-12-08.** Ask Claude about household finances from claude.ai (web and mobile) through a read-only remote MCP server inside the app (`/api/mcp`). Auth is Supabase Auth's OAuth 2.1 server, RLS-scoped to the user's household, with a database-level guard so OAuth-client tokens can never write. Ten tools: coverage, overview, category, budget-vs-actual with historical caps, category detail with one-offs, merchant history, search, account activity, recurring and categories. Includes an audit log. Owner-only access (Megan doesn't use Claude). Plan: `docs/mcp-connector-plan.md`.
+3. **Claude connector (read-only MCP server) — read-only endpoint and tools merged in PR #66.** Ask Claude about household finances from claude.ai (web and mobile) through a read-only remote MCP server inside the app (`/api/mcp`). Auth is Supabase Auth's OAuth 2.1 server, RLS-scoped to the user's household, with a database-level guard so OAuth-client tokens can never write. Ten tools: coverage, overview, category, budget-vs-actual with historical caps, category detail with one-offs, merchant history, search, account activity, recurring and categories. Includes an audit log. Owner-only access (Megan doesn't use Claude). Plan: `docs/mcp-connector-plan.md`.
    - **Slice 0 — stored account balances**: plan in `docs/work/2026-12-08-account-balances.md`. Real balances matter beyond the connector, for example net position, the multi-account view and statement reconciliation.
 4. **Akahu backfill without duplicates — added 2026-12-08; order relative to catch-up to confirm.** The Shared Spending link's `cutover_date` is 2026-12-05. Everything earlier came from PDF/CSV statement imports. When this item was added, September and October 2026 had no transactions and July stopped on 9 July; a multi-statement PDF import on 2026-12-08 has since filled Oct 2025–Nov 2026, so check the remaining gaps with balance reconciliation first. Re-running the sync only fetches from the cutover, and moving the cutover earlier would duplicate the statement rows. The feature:
    - **Range:** the user picks a date range to backfill from Akahu for a linked account.
@@ -430,6 +443,7 @@ Use the app for 1–2 months as-is. If the duplicate-page friction is felt in pr
    8. **Streaks and celebrations (later).** On-target week streaks for Groceries and a "first month under target" state, only on complete data. After the numbers have been trusted for a few weeks.
    9. **Cap history (later).** No longer blocks focus (targets live on the goal, ADR 011), but the Budgets page and the connector still read standing caps for past months. The original slice 0 in `docs/work/2026-12-09-focus-categories.md`.
    10. **Pay-cycle view (only if needed).** Payday-to-payday periods instead of calendar months. The rolling 4 weeks and 3-month average should cover the payday-shop problem; revisit only if they don't.
+
 9. **Data health that explains itself — added and built 2026-12-10 (PR #82).** Warnings like "1 unexplained gap" and
    "Bank data is more than 36 hours old" are correct but give no reason and no next step.
    - **False gap from feed lag (do first).** Akahu's ANZ balance is current, but its settled
