@@ -5,7 +5,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 /**
- * Sunday-evening focus recap push. Vercel calls it weekly (vercel.json); the service checks
+ * Sunday-evening focus recap push. Vercel calls it weekly (src/vercel.json); the service checks
  * it's Sunday from 4pm in Pacific/Auckland and does nothing while push is off.
  */
 export async function GET(request: Request) {

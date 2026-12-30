@@ -37,6 +37,8 @@ approach first. Small changes go straight ahead.
 
 - Vercel's framework root is `src/`, so repo-root `public/` is not served in production. Put
   static assets under `src/app` (or import them so they emit to `/_next/static`).
+- `vercel.json` must stay in `src/`. Vercel's Root Directory is `src`, so it does not read a
+  repo-root copy, and the crons do not register.
 - Routes fetched without a session (manifest, `sw.js`, `offline`) are excluded in the
   `src/middleware.ts` matcher. Self-authenticating routes (`/api/cron/`,
   `/api/email/unsubscribe`) bypass it in `src/lib/supabase/middleware.ts`. Add new ones there,

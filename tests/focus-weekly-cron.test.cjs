@@ -136,7 +136,7 @@ test('focus-weekly cron self-authenticates and fails closed', async () => {
 })
 
 test('the cron is scheduled for Sunday afternoon UTC (Sunday 4–5pm or 5–6pm in Auckland)', () => {
-  const crons = require('../vercel.json').crons
+  const crons = require('../src/vercel.json').crons
   const entry = crons.find((c) => c.path === '/api/cron/focus-weekly')
   assert.equal(entry.schedule, '0 4 * * 0')
   // Hobby plan: every cron runs at most once a day.
