@@ -31,7 +31,7 @@ by default for both of you (there is no per-person opt-out yet). Logic:
 - Wins and milestones wait until data runs 3 days past the month end, and never use a month
   with incomplete coverage. Only the highest new milestone is pushed; lower ones are recorded.
 - `focus_weekly` runs from its own cron, `/api/cron/focus-weekly`, at 04:00 UTC on Sundays
-  (`vercel.json`). That is 5pm in summer (NZDT) and 4pm in winter (NZST); Hobby crons can fire
+  (`src/vercel.json`). That is 5pm in summer (NZDT) and 4pm in winter (NZST); Hobby crons can fire
   any time in that hour. It uses `CRON_SECRET` like the other crons. The other focus events
   are evaluated with the existing ones after the bank-sync cron and after an import.
 
