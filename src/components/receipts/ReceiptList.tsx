@@ -1,14 +1,24 @@
 import Link from 'next/link'
-import { NEEDS_ATTENTION, receiptState, type ReceiptSummary } from '@/lib/receipts/state'
+import {
+  filedWithWarning,
+  NEEDS_ATTENTION,
+  receiptState,
+  type ReceiptSummary,
+} from '@/lib/receipts/state'
 import { ReceiptStateBadge } from './ReceiptStateBadge'
 import { day, money } from './format'
 
 export function ReceiptList({ receipts }: { receipts: ReceiptSummary[] }) {
-  const rows = receipts.map((receipt) => ({ receipt, state: receiptState(receipt) }))
+  const rows = receipts.map((receipt) => {
+    const state = receiptState(receipt)
+    const warning = filedWithWarning(receipt)
+    return { receipt, state, warning, needsYou: warning || NEEDS_ATTENTION.includes(state) }
+  })
+  const calm = rows.filter((r) => !r.needsYou)
   const groups = [
-    { title: 'Needs you', rows: rows.filter((r) => NEEDS_ATTENTION.includes(r.state)) },
-    { title: 'Waiting', rows: rows.filter((r) => r.state === 'waiting' || r.state === 'reading') },
-    { title: 'Filed', rows: rows.filter((r) => r.state === 'filed' || r.state === 'filed_auto') },
+    { title: 'Needs you', rows: rows.filter((r) => r.needsYou) },
+    { title: 'Waiting', rows: calm.filter((r) => r.state === 'waiting' || r.state === 'reading') },
+    { title: 'Filed', rows: calm.filter((r) => r.state === 'filed' || r.state === 'filed_auto') },
   ].filter((g) => g.rows.length > 0)
 
   if (groups.length === 0)
@@ -24,7 +34,7 @@ export function ReceiptList({ receipts }: { receipts: ReceiptSummary[] }) {
         <section key={group.title}>
           <h2 className="border-b pb-1 font-display text-body-sm font-semibold">{group.title}</h2>
           <ul className="divide-y">
-            {group.rows.map(({ receipt, state }) => (
+            {group.rows.map(({ receipt, state, warning }) => (
               <li key={receipt.id}>
                 <Link
                   href={`/receipts/${receipt.id}`}
@@ -38,7 +48,10 @@ export function ReceiptList({ receipts }: { receipts: ReceiptSummary[] }) {
                       {day(receipt.purchased_on ?? receipt.created_at.slice(0, 10))}
                     </p>
                   </div>
-                  <ReceiptStateBadge state={state} />
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    {warning && <ReceiptStateBadge state="check" />}
+                    <ReceiptStateBadge state={state} />
+                  </span>
                   <span className="font-mono text-body-sm tabular-nums">
                     {money(receipt.total_cents)}
                   </span>

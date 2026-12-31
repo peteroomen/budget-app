@@ -51,4 +51,9 @@ export const STATE_LABEL: Record<ReceiptState, string> = {
   unmatched: 'No match found',
 }
 
+/** Filed, but the reading still has something for a person to look at. */
+export function filedWithWarning(r: ReceiptSummary): boolean {
+  return r.status === 'ready' && r.transaction_id !== null && r.review_reason !== null
+}
+
 export const NEEDS_ATTENTION: ReceiptState[] = ['failed', 'check', 'unmatched']

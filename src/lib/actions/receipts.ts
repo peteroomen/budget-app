@@ -84,8 +84,6 @@ export async function confirmReceipt(
     p_total: total,
   })
   if (error) return { error: 'Unable to save. Please retry.' }
-  const { error: matchError } = await s.supabase.rpc('match_receipts')
-  if (matchError) console.error('[receipts] match:', matchError.message)
   refresh()
   return { error: null }
 }
