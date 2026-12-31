@@ -8,11 +8,14 @@ import { Badge } from '@/components/ui/badge'
 import { DeleteTransactionButton } from './DeleteTransactionButton'
 import { NotePopover } from './NotePopover'
 import { TransactionNoteText } from './TransactionNote'
+import { ReceiptLink } from './ReceiptLink'
 import { MobileCategorySelect } from './MobileCategorySelect'
 
 interface Props {
   rows: TransactionRow[]
   categories: Category[]
+  /** Transaction id to receipt id. */
+  receiptLinks: Record<string, string>
   className?: string
 }
 
@@ -78,7 +81,7 @@ function groupByDay(rows: TransactionRow[]): DayGroup[] {
   }))
 }
 
-export function TransactionDayList({ rows, categories, className }: Props) {
+export function TransactionDayList({ rows, categories, receiptLinks, className }: Props) {
   const groups = useMemo(() => groupByDay(rows), [rows])
 
   if (rows.length === 0) {
@@ -146,6 +149,10 @@ export function TransactionDayList({ rows, categories, className }: Props) {
                         merchantLabel={txn.merchant_name ?? txn.description}
                         initialNote={txn.notes}
                         variant="mobile"
+                      />
+                      <ReceiptLink
+                        receiptId={receiptLinks[txn.id]}
+                        label={txn.merchant_name ?? txn.description}
                       />
                     </div>
                     <MobileCategorySelect

@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { CategoryCell } from './CategoryCell'
 import { RecurringBadge } from './RecurringBadge'
+import { ReceiptLink } from './ReceiptLink'
 import { ManualBadge } from './ManualBadge'
 import { DeleteTransactionButton } from './DeleteTransactionButton'
 import { NotePopover } from './NotePopover'
@@ -93,6 +94,8 @@ interface Props {
   params: URLSearchParams
   categories: Category[]
   mappedMerchants: Set<string>
+  /** Transaction id to receipt id. */
+  receiptLinks: Record<string, string>
   className?: string
 }
 
@@ -103,6 +106,7 @@ export function TransactionTable({
   params,
   categories,
   mappedMerchants,
+  receiptLinks,
   className,
 }: Props) {
   if (rows.length === 0) {
@@ -183,6 +187,10 @@ export function TransactionTable({
                         Transfer
                       </Badge>
                     )}
+                    <ReceiptLink
+                      receiptId={receiptLinks[tx.id]}
+                      label={tx.merchant_name ?? tx.description}
+                    />
                     <WhenNoNote transactionId={tx.id} serverNote={tx.notes}>
                       <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                         <NotePopover

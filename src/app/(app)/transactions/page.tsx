@@ -5,6 +5,7 @@ import { getTransactions, type TransactionSortBy, type SortDir } from '@/lib/que
 import { getCategories } from '@/lib/queries/categories'
 import { getMappedMerchantNames } from '@/lib/queries/merchant-map'
 import { getBudgetsWithActuals } from '@/lib/queries/budgets'
+import { getReceiptLinks } from '@/lib/queries/receipts'
 import { TransactionFilters } from '@/components/transactions/TransactionFilters'
 import { CategoryCapStrip } from '@/components/transactions/CategoryCapStrip'
 import { TransactionTable } from '@/components/transactions/TransactionTable'
@@ -55,6 +56,7 @@ export default async function TransactionsPage({
     categories,
     mappedMerchants,
     budgetsWithActuals,
+    receiptLinks,
   ] = await Promise.all([
     getAccounts(),
     getTransactions({ month, sortBy, sortDir }),
@@ -72,6 +74,7 @@ export default async function TransactionsPage({
     getMappedMerchantNames(),
     // Only needed to render the cap strip, which only appears under a category filter.
     sp.cat ? getBudgetsWithActuals(month) : null,
+    getReceiptLinks(month),
   ])
 
   const transactions = filteredTransactions ?? allMonthTransactions
@@ -123,7 +126,12 @@ export default async function TransactionsPage({
       )}
 
       {/* Mobile: day-grouped list */}
-      <TransactionDayList rows={transactions} categories={categories} className="md:hidden" />
+      <TransactionDayList
+        rows={transactions}
+        categories={categories}
+        receiptLinks={receiptLinks}
+        className="md:hidden"
+      />
 
       {/* Desktop: sortable table */}
       <TransactionTable
@@ -133,6 +141,7 @@ export default async function TransactionsPage({
         params={urlParams}
         categories={categories}
         mappedMerchants={mappedMerchants}
+        receiptLinks={receiptLinks}
         className="hidden md:block"
       />
     </div>

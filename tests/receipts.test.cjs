@@ -183,3 +183,30 @@ test('the scan endpoint refuses a missing or malformed token before anything els
       401
     )
 })
+
+test('a receipt says what it is waiting for', () => {
+  const { receiptState } = require('../src/lib/receipts/state.ts')
+  const now = new Date('2027-01-05T00:00:00Z')
+  const state = (extra) =>
+    receiptState(
+      {
+        status: 'ready',
+        purchased_on: '2027-01-01',
+        review_reason: null,
+        transaction_id: null,
+        match_source: null,
+        created_at: '2027-01-01T00:00:00Z',
+        ...extra,
+      },
+      now
+    )
+  assert.equal(state(), 'waiting')
+  assert.equal(state({ purchased_on: '2026-12-20' }), 'unmatched')
+  assert.equal(state({ review_reason: 'total' }), 'check')
+  assert.equal(
+    state({ review_reason: 'total', transaction_id: 't', match_source: 'auto' }),
+    'filed_auto'
+  )
+  assert.equal(state({ status: 'reading' }), 'failed', 'a reading that never finished')
+  assert.equal(state({ status: 'reading', created_at: '2027-01-04T23:59:00Z' }), 'reading')
+})

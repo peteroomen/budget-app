@@ -178,5 +178,8 @@ export async function runBankSync(onlyLink?: string) {
     }
     results.push({ id: link.id, ...(await syncLink(db, provider, link, deadline)) })
   }
+  // Filing receipts is best effort: a failure is logged and never changes the sync result.
+  const { error: matchError } = await db.rpc('match_receipts', { p_household: config.householdId })
+  if (matchError) logBankError('receipts', matchError.message)
   return { disabled: false, results }
 }

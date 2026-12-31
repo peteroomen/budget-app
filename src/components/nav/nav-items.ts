@@ -1,4 +1,13 @@
-import { Home, List, Target, Sparkles, MessageSquare, Upload, Settings } from 'lucide-react'
+import {
+  Home,
+  List,
+  Target,
+  Sparkles,
+  MessageSquare,
+  ReceiptText,
+  Upload,
+  Settings,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 export type NavItem = {
@@ -16,6 +25,7 @@ export const PRIMARY_NAV: NavItem[] = [
 ]
 
 export const SECONDARY_NAV: NavItem[] = [
+  { href: '/receipts', label: 'Receipts', icon: ReceiptText },
   { href: '/import', label: 'Import', icon: Upload },
   { href: '/settings', label: 'Settings', icon: Settings },
 ]
