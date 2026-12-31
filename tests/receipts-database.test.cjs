@@ -377,6 +377,12 @@ test('the connector can add, file and undo a receipt, and do nothing else', asyn
   assert.equal(second.outcome, 'saved')
   assert.notEqual(second.receipt_id, added.receipt_id)
   assert.equal((await get(second.receipt_id)).review_reason, null)
+  const veg = read({
+    review_reason: 'total',
+    items: [{ raw_text: 'VEG', name: 'veg', quantity: 1, amount_cents: 1000, kind: 'food' }],
+  })
+  const third = await row('select * from connector_add_receipt($1,true)', [veg])
+  assert.equal((await get(third.receipt_id)).review_reason, 'total', 'its own warning is kept')
   for (const [again, id] of [
     [read(), added.receipt_id],
     [fruit, second.receipt_id],

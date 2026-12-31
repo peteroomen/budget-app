@@ -114,8 +114,8 @@ begin
  insert into public.receipts(household_id, created_by, photo_count)
  values (v_household, auth.uid(), 0) returning id into v_id;
  perform public.save_receipt_read(v_id, p_read);
- -- A person has said that this is another purchase.
- update public.receipts set review_reason = null where id = v_id and review_reason = 'duplicate';
+ -- A person has said that this is another purchase. Keep any warning about its items.
+ update public.receipts set review_reason = p_read ->> 'review_reason' where id = v_id and review_reason = 'duplicate';
  perform public.match_receipts();
  perform set_config('tide.connector_receipt', '', true);
  return query select v_id, 'saved';
