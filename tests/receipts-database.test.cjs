@@ -119,16 +119,62 @@ test('a clear match files itself; undo sticks and never repeats', async (t) => {
   assert.equal((await get(id)).transaction_id, null, 'the receipt outlives its transaction')
 })
 
-test('amount, date window and card must agree', async (t) => {
+test('amount and date window must agree', async (t) => {
   const { tx, receipt, match, row } = await setup(t)
   const id = await receipt()
   await tx(-1235, CARD('1111'))
   await tx(1234, CARD('1111'))
-  await tx(-1234, CARD('2222'))
   await tx(-1234, CARD('1111'), '2027-01-09')
   await tx(-1234, CARD('1111'), '2026-12-30')
   assert.equal(await match(), 0)
   assert.equal((await row('select count(*)::int n from receipt_suggestions($1)', [id])).n, 0)
+})
+
+test('a different card never files itself, but a person can file it', async (t) => {
+  const { db, tx, receipt, match, row, get } = await setup(t)
+  const id = await receipt({ card_last4: '9876' })
+  const bank = await tx(-1234, CARD('1111'), '2027-01-02')
+  assert.equal(await match(), 0)
+  const suggestion = await row('select * from receipt_suggestions($1)', [id])
+  assert.deepEqual(suggestion, { transaction_id: bank, clear: false })
+  assert.equal((await row('select receipts_with_suggestions() id')).id, id)
+  await db.query('select link_receipt($1,$2)', [id, bank])
+  assert.equal((await get(id)).match_source, 'manual')
+})
+
+test('a late, failed reading cannot undo a good one, and readings are limited', async (t) => {
+  const { db, row, one, receipt, get, as } = await setup(t)
+  const start = async (id) => (await row('select start_receipt_read($1) n', [id])).n
+  const fail = async (id, n) =>
+    (await row('select fail_receipt_read($1,$2::smallint) s', [id, n])).s
+  const done = await receipt()
+  assert.equal(await fail(done, 1), 'ready')
+  assert.equal(await start(done), null, 'a good reading is kept')
+
+  const { id } = await row(
+    'insert into receipts(household_id,created_by,photo_count) values ($1,$2,1) returning id',
+    [one.id, u1]
+  )
+  assert.equal(await start(id), null, 'one is already running')
+  assert.equal(await fail(id, 1), 'failed')
+  assert.equal(await start(id), 2)
+  assert.equal(await fail(id, 1), 'reading', 'the first reading reports late')
+  await as(null)
+  await db.query("update receipts set read_started_at=now() - interval '6 minutes' where id=$1", [
+    id,
+  ])
+  await as(u1)
+  assert.equal(await start(id), 3, 'a stuck reading can be replaced')
+  for (const n of [4, 5]) {
+    await fail(id, n - 1)
+    assert.equal(await start(id), n)
+  }
+  await fail(id, 5)
+  assert.equal(await start(id), null, 'five paid tries at most')
+  await as(u2)
+  assert.equal(await fail(done, 1), null)
+  await as(u1)
+  assert.equal((await get(id)).status, 'failed')
 })
 
 test('the store alone is enough without a card, but an unrelated payee is only a suggestion', async (t) => {

@@ -18,8 +18,9 @@ deploys. Only Tide has an Anthropic key and a CI database test suite.
 - **One reader.** `POST /api/receipts/scan` takes a Supabase session token, so Forkcast's server can
   forward photos. Connector (OAuth client) tokens are refused.
 - **Clear matches file themselves.** Clear means the exact amount, a bank date from one day before
-  to seven days after the purchase, no conflicting card number, and either the same card or the
-  same store. There must be one transaction for the receipt and one receipt for the transaction.
+  to seven days after the purchase, and either the same card, or the same store when a card number
+  is missing. A different card is only suggested, because phone payments print the phone's own card
+  number. There must be one transaction for the receipt and one receipt for the transaction.
   Anything else waits for a person.
 - **Undo is remembered.** An undone pair is never matched automatically again.
 - **The total is the check on the reading.** If the items do not add up to the amount paid, the
