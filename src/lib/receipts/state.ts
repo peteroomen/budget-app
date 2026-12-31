@@ -11,6 +11,10 @@ export interface ReceiptSummary {
   transaction_id: string | null
   match_source: 'auto' | 'manual' | null
   created_at: string
+  /** When the current reading began. */
+  read_started_at: string
+  /** A person could file it against something in the bank. */
+  has_suggestions?: boolean
 }
 
 export type ReceiptState =
@@ -30,9 +34,9 @@ export function receiptState(r: ReceiptSummary, now: Date = new Date()): Receipt
   if (r.status === 'failed') return 'failed'
   // The request that was reading it has long since ended.
   if (r.status === 'reading')
-    return now.getTime() - Date.parse(r.created_at) > STUCK_MS ? 'failed' : 'reading'
+    return now.getTime() - Date.parse(r.read_started_at) > STUCK_MS ? 'failed' : 'reading'
   if (r.transaction_id) return r.match_source === 'auto' ? 'filed_auto' : 'filed'
-  if (r.review_reason) return 'check'
+  if (r.review_reason || r.has_suggestions) return 'check'
   const age = r.purchased_on ? (now.getTime() - Date.parse(r.purchased_on)) / 86_400_000 : 0
   return age > WAIT_DAYS ? 'unmatched' : 'waiting'
 }

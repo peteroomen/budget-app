@@ -53,7 +53,7 @@ export function ReceiptMatchCard({ receiptId, state, transaction, suggestions }:
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 pb-2">
         <CardTitle className="text-display-card-title">Bank transaction</CardTitle>
-        <ReceiptStateBadge state={suggestions.length > 0 ? 'check' : state} />
+        <ReceiptStateBadge state={state} />
       </CardHeader>
       <CardContent>
         {transaction ? (

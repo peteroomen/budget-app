@@ -6,7 +6,7 @@ import type { ReceiptItemRead } from '@/lib/receipts/parse'
 import type { ReceiptSummary } from '@/lib/receipts/state'
 
 const SUMMARY =
-  'id, status, store, purchased_on, total_cents, card_last4, review_reason, transaction_id, match_source, created_at'
+  'id, status, store, purchased_on, total_cents, card_last4, review_reason, transaction_id, match_source, created_at, read_started_at'
 
 export interface ReceiptTransaction {
   id: string
@@ -25,14 +25,22 @@ export interface ReceiptDetail extends ReceiptSummary {
 
 export async function getReceipts(): Promise<{ data: ReceiptSummary[]; error: string | null }> {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('receipts')
-    .select(SUMMARY)
-    .order('created_at', { ascending: false })
-    .limit(100)
-    .returns<ReceiptSummary[]>()
+  const [{ data, error }, suggested] = await Promise.all([
+    supabase
+      .from('receipts')
+      .select(SUMMARY)
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .returns<ReceiptSummary[]>(),
+    supabase.rpc('receipts_with_suggestions'),
+  ])
   if (error) console.error('getReceipts:', error.message)
-  return { data: data ?? [], error: error ? 'Receipts are unavailable right now.' : null }
+  if (suggested.error) console.error('getReceipts suggestions:', suggested.error.message)
+  const choices = new Set((suggested.data ?? []) as string[])
+  return {
+    data: (data ?? []).map((r) => ({ ...r, has_suggestions: choices.has(r.id) })),
+    error: error ? 'Receipts are unavailable right now.' : null,
+  }
 }
 
 export async function getReceipt(id: string): Promise<ReceiptDetail | null> {
@@ -78,6 +86,7 @@ export async function getReceipt(id: string): Promise<ReceiptDetail | null> {
     photoUrls: (signed.data ?? []).flatMap((s) => (s.signedUrl ? [s.signedUrl] : [])),
     transaction: receipt.transaction_id ? (byId.get(receipt.transaction_id) ?? null) : null,
     suggestions: suggestedIds.flatMap((s) => byId.get(s) ?? []),
+    has_suggestions: suggestedIds.length > 0,
   }
 }
 

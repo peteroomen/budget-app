@@ -212,6 +212,7 @@ test('a receipt says what it is waiting for', () => {
         transaction_id: null,
         match_source: null,
         created_at: '2027-01-01T00:00:00Z',
+        read_started_at: '2027-01-01T00:00:00Z',
         ...extra,
       },
       now
@@ -224,5 +225,6 @@ test('a receipt says what it is waiting for', () => {
     'filed_auto'
   )
   assert.equal(state({ status: 'reading' }), 'failed', 'a reading that never finished')
-  assert.equal(state({ status: 'reading', created_at: '2027-01-04T23:59:00Z' }), 'reading')
+  assert.equal(state({ status: 'reading', read_started_at: '2027-01-04T23:59:00Z' }), 'reading')
+  assert.equal(state({ has_suggestions: true }), 'check')
 })
