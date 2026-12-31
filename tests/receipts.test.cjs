@@ -96,14 +96,21 @@ test('photos are checked by content, count and size', async () => {
   assert.match((await photosFromForm(form(new Uint8Array(4_000_001)))).error, /too large/)
 })
 
+const LIMIT = { message: 'Too many receipts today' }
+
 /** A stand-in for the Supabase client that records what was asked of it. */
-function fakeDb({ count = 0, uploadError = null, row = null, attempt = 2, after = 'failed' } = {}) {
+function fakeDb({
+  limited = false,
+  uploadError = null,
+  row = null,
+  attempt = 2,
+  after = 'failed',
+} = {}) {
   const log = []
   const query = (table) => {
     const q = {
       select: () => q,
-      gte: async () => ({ count, error: null }),
-      insert: async (v) => (log.push(['insert', v.photo_count]), { error: null }),
+      insert: async (v) => (log.push(['insert', v.photo_count]), { error: limited ? LIMIT : null }),
       update: (v) => (log.push(['update', v.status]), q),
       delete: () => (log.push(['delete', table]), q),
       eq: () => q,
@@ -117,7 +124,8 @@ function fakeDb({ count = 0, uploadError = null, row = null, attempt = 2, after 
     from: query,
     rpc: async (name, args) => {
       if (name === 'get_my_household_id') return { data: 'house', error: null }
-      if (name === 'start_receipt_read') return { data: attempt, error: null }
+      if (name === 'start_receipt_read')
+        return limited ? { data: null, error: LIMIT } : { data: attempt, error: null }
       if (name === 'fail_receipt_read')
         return (log.push([name, args.p_read]), { data: after, error: null })
       log.push([name, args?.p_read?.review_reason])
@@ -181,7 +189,14 @@ test('no reading is paid for when saving fails or the daily limit is reached', a
   const upload = fakeDb({ uploadError: { message: 'no' } })
   assert.match((await scanReceipt(upload, 'user', photos, reader)).error, /photos/)
   assert.deepEqual(names(upload).slice(-2), ['remove', 'delete'])
-  assert.match((await scanReceipt(fakeDb({ count: 40 }), 'user', photos, reader)).error, /tomorrow/)
+  const full = fakeDb({ limited: true })
+  assert.match((await scanReceipt(full, 'user', photos, reader)).error, /tomorrow/)
+  assert.deepEqual(names(full), ['insert'], 'nothing is uploaded either')
+  const row = { household_id: 'house', photo_count: 1, status: 'failed' }
+  assert.match(
+    (await rereadReceipt(fakeDb({ limited: true, row }), 'id', reader)).error,
+    /tomorrow/
+  )
 })
 
 test('the scan endpoint refuses a missing or malformed token before anything else', async () => {

@@ -5,8 +5,9 @@ import { photoType, type ReceiptPhoto } from './photos'
 import { readReceiptPhotos } from './read'
 
 export const RECEIPT_BUCKET = 'receipts'
-/** Each reading is a paid request, so a stuck client cannot run up a bill. */
-export const DAILY_LIMIT = 40
+/** The database counts every reading, because each is a paid request (`reserve_receipt_read`). */
+const LIMIT_REACHED = 'That is a lot of receipts for one day. Try again tomorrow.'
+const limitReached = (error: { message: string }) => error.message.includes('Too many receipts')
 
 export type ScanResult =
   | { data: { id: string; status: 'ready' | 'failed' }; error: null }
@@ -57,15 +58,6 @@ export async function scanReceipt(
   if (householdError || typeof householdId !== 'string')
     return { data: null, error: 'No active household.' }
 
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
-  const { count, error: countError } = await db
-    .from('receipts')
-    .select('id', { count: 'exact', head: true })
-    .gte('created_at', since)
-  if (countError) return { data: null, error: 'Receipts are unavailable. Please retry.' }
-  if ((count ?? 0) >= DAILY_LIMIT)
-    return { data: null, error: 'That is a lot of receipts for one day. Try again tomorrow.' }
-
   const id = crypto.randomUUID()
   const { error: insertError } = await db.from('receipts').insert({
     id,
@@ -73,7 +65,13 @@ export async function scanReceipt(
     created_by: userId,
     photo_count: photos.length,
   })
-  if (insertError) return { data: null, error: 'Unable to save the receipt. Please retry.' }
+  if (insertError)
+    return {
+      data: null,
+      error: limitReached(insertError)
+        ? LIMIT_REACHED
+        : 'Unable to save the receipt. Please retry.',
+    }
 
   const bucket = db.storage.from(RECEIPT_BUCKET)
   const uploads = await Promise.all(
@@ -115,7 +113,11 @@ export async function rereadReceipt(
   }
   // One at a time: this refuses while another reading runs, so nothing is paid for twice.
   const { data: attempt, error } = await db.rpc('start_receipt_read', { p_receipt: id })
-  if (error) return { data: null, error: 'Unable to read the receipt. Please retry.' }
+  if (error)
+    return {
+      data: null,
+      error: limitReached(error) ? LIMIT_REACHED : 'Unable to read the receipt. Please retry.',
+    }
   if (typeof attempt !== 'number')
     return {
       data: null,
