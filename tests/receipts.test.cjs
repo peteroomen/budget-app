@@ -216,7 +216,10 @@ test('the scan endpoint refuses a missing or malformed token before anything els
 })
 
 test('a receipt says what it is waiting for', () => {
-  const { receiptState } = require('../src/lib/receipts/state.ts')
+  const { filedWithWarning, receiptState } = require('../src/lib/receipts/state.ts')
+  const filed = { status: 'ready', transaction_id: 't', review_reason: null }
+  assert.equal(filedWithWarning(filed), false)
+  assert.equal(filedWithWarning({ ...filed, review_reason: 'total' }), true)
   const now = new Date('2027-01-05T00:00:00Z')
   const state = (extra) =>
     receiptState(
