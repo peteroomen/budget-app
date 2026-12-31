@@ -4,13 +4,14 @@ import { localPath } from '@/lib/utils/local-redirect'
 
 const PUBLIC_PATHS = ['/login', '/auth/callback', '/auth/confirm']
 
-// These endpoints authenticate themselves (cron secret, one-time token or OAuth bearer
+// These endpoints authenticate themselves (cron secret, one-time token or bearer
 // token) or are public metadata; they must not run through browser-cookie auth or
 // redirect logged-out callers.
 const SELF_AUTH_PATHS = [
   '/api/cron/',
   '/api/email/unsubscribe',
   '/api/mcp',
+  '/api/receipts/scan',
   '/.well-known/oauth-protected-resource',
 ]
 

@@ -1,0 +1,185 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { parseReceiptRead } = require('../src/lib/receipts/parse.ts')
+const { photoType, photosFromForm } = require('../src/lib/receipts/photos.ts')
+const { scanReceipt, rereadReceipt } = require('../src/lib/receipts/scan.ts')
+
+const today = '2027-01-02'
+const line = (raw_text, amount, extra = {}) => ({
+  raw_text,
+  name: raw_text.toLowerCase(),
+  quantity: 1,
+  size_amount: null,
+  size_unit: null,
+  amount,
+  kind: 'food',
+  unsure: false,
+  ...extra,
+})
+const reading = (extra = {}) => ({
+  store: 'Test Market North',
+  purchased_on: '2027-01-01',
+  purchase_total: 10.59,
+  card_charged: 10.59,
+  card_last4: '1111',
+  items: [
+    line('APPLES', 6.09, { size_amount: 813, size_unit: 'g' }),
+    line('CORN', 5.5, { quantity: 5 }),
+    line('SPECIAL CORN', -1, { kind: 'discount' }),
+  ],
+  ...extra,
+})
+
+test('a reading that adds up is accepted in whole cents', () => {
+  const r = parseReceiptRead(reading(), today)
+  assert.equal(r.review_reason, null)
+  assert.equal(r.total_cents, 1059)
+  assert.deepEqual(
+    r.items.map((i) => i.amount_cents),
+    [609, 550, -100]
+  )
+  assert.equal(r.items[1].quantity, 5)
+})
+
+test('a missed, repeated or misread line is flagged', () => {
+  const r = reading()
+  assert.equal(parseReceiptRead({ ...r, items: r.items.slice(1) }, today).review_reason, 'total')
+  assert.equal(
+    parseReceiptRead({ ...r, items: [...r.items, r.items[0]] }, today).review_reason,
+    'total'
+  )
+  const broken = parseReceiptRead({ ...r, items: [...r.items, line('SMUDGE', NaN)] }, today)
+  assert.equal(broken.review_reason, 'total', 'an unreadable line is not silently dropped')
+  assert.equal(broken.items.length, 3)
+})
+
+test('a part payment matches the bank on the card amount', () => {
+  const r = parseReceiptRead(reading({ card_charged: 5 }), today)
+  assert.equal(r.total_cents, 500)
+  assert.equal(r.review_reason, null)
+})
+
+test('unreadable or impossible details ask for a person', () => {
+  for (const extra of [
+    { store: ' ' },
+    { purchased_on: '2027-02-30' },
+    { purchased_on: '2027-12-01' },
+    { purchase_total: null, card_charged: null },
+  ])
+    assert.equal(parseReceiptRead(reading(extra), today).review_reason, 'missing')
+  assert.equal(parseReceiptRead(reading({ card_last4: '11x1' }), today).card_last4, null)
+  for (const bad of [null, {}, { items: [] }, { items: [null] }])
+    assert.equal(parseReceiptRead(bad, today), null)
+})
+
+test('a size needs both an amount and a known unit', () => {
+  const item = (extra) =>
+    parseReceiptRead(reading({ items: [line('OIL', 1, extra)] }), today).items[0]
+  assert.equal(item({ size_amount: 2, size_unit: 'gallon' }).size_amount, null)
+  assert.equal(item({ size_amount: null, size_unit: 'ml' }).size_unit, null)
+})
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8])
+
+test('photos are checked by content, count and size', async () => {
+  assert.equal(photoType(JPEG), 'image/jpeg')
+  assert.equal(photoType(new TextEncoder().encode('<svg onload=x>')), null)
+  const form = (...files) => {
+    const f = new FormData()
+    files.forEach((b) => f.append('photos', new File([b], 'x.jpg', { type: 'image/jpeg' })))
+    return f
+  }
+  assert.equal((await photosFromForm(form(JPEG, JPEG))).photos.length, 2)
+  assert.match((await photosFromForm(form())).error, /at least one/)
+  assert.match((await photosFromForm(form(new TextEncoder().encode('hello')))).error, /JPEG/)
+  assert.match((await photosFromForm(form(...Array(7).fill(JPEG)))).error, /6 photos/)
+  assert.match((await photosFromForm(form(new Uint8Array(4_000_001)))).error, /too large/)
+})
+
+/** A stand-in for the Supabase client that records what was asked of it. */
+function fakeDb({ count = 0, uploadError = null, row = null } = {}) {
+  const log = []
+  const query = (table) => {
+    const q = {
+      select: () => q,
+      gte: async () => ({ count, error: null }),
+      insert: async (v) => (log.push(['insert', v.photo_count]), { error: null }),
+      update: (v) => (log.push(['update', v.status]), q),
+      delete: () => (log.push(['delete', table]), q),
+      eq: () => q,
+      maybeSingle: async () => ({ data: row }),
+      then: (resolve) => resolve({ error: null }),
+    }
+    return q
+  }
+  return {
+    log,
+    from: query,
+    rpc: async (name, args) => {
+      if (name === 'get_my_household_id') return { data: 'house', error: null }
+      log.push([name, args?.p_read?.review_reason])
+      return { error: null }
+    },
+    storage: {
+      from: () => ({
+        upload: async (path) => (
+          log.push(['upload', path.split('/').at(-1)]),
+          { error: uploadError }
+        ),
+        remove: async () => log.push(['remove']),
+        download: async () => ({ data: new Blob([JPEG]) }),
+      }),
+    },
+  }
+}
+const photos = [{ bytes: JPEG, type: 'image/jpeg' }]
+const names = (db) => db.log.map((l) => l[0])
+
+test('scanning saves the photo, the reading, then looks for a match', async () => {
+  const db = fakeDb()
+  const result = await scanReceipt(db, 'user', photos, async () => reading())
+  assert.equal(result.data.status, 'ready')
+  assert.deepEqual(names(db), ['insert', 'upload', 'save_receipt_read', 'match_receipts'])
+})
+
+test('a failed reading keeps the photos so it can be read again', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const db = fakeDb()
+  const result = await scanReceipt(db, 'user', photos, async () => {
+    throw new Error('overloaded')
+  })
+  assert.equal(result.data.status, 'failed')
+  assert.deepEqual(db.log.at(-1), ['update', 'failed'])
+  assert.ok(!names(db).includes('remove'))
+
+  const again = fakeDb({ row: { household_id: 'house', photo_count: 1, status: 'failed' } })
+  const retried = await rereadReceipt(again, 'id', async (p) => {
+    assert.equal(p.length, 1)
+    return reading()
+  })
+  assert.equal(retried.data.status, 'ready')
+})
+
+test('no reading is paid for when saving fails or the daily limit is reached', async () => {
+  const reader = async () => assert.fail('must not read')
+  const upload = fakeDb({ uploadError: { message: 'no' } })
+  assert.match((await scanReceipt(upload, 'user', photos, reader)).error, /photos/)
+  assert.deepEqual(names(upload).slice(-2), ['remove', 'delete'])
+  assert.match((await scanReceipt(fakeDb({ count: 40 }), 'user', photos, reader)).error, /tomorrow/)
+})
+
+test('the scan endpoint refuses a missing or malformed token before anything else', async () => {
+  const { POST } = require('../src/app/api/receipts/scan/route.ts')
+  for (const authorization of [undefined, 'Bearer nope', 'Basic a.b.c'])
+    assert.equal(
+      (
+        await POST(
+          new Request('https://fixture.test/api/receipts/scan', {
+            method: 'POST',
+            headers: authorization ? { authorization } : {},
+          })
+        )
+      ).status,
+      401
+    )
+})
