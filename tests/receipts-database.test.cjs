@@ -217,6 +217,60 @@ test('a second scan of the same purchase is flagged and does not block the first
   assert.equal((await get(second)).review_reason, null)
 })
 
+test('a second scan that also misread a line does not block the first', async (t) => {
+  const { tx, receipt, match, get } = await setup(t)
+  const first = await receipt()
+  const second = await receipt({ review_reason: 'total' })
+  assert.equal((await get(second)).review_reason, 'duplicate')
+  const bank = await tx(-1234, CARD('1111'))
+  assert.equal(await match(), 1)
+  assert.equal((await get(first)).transaction_id, bank)
+  assert.equal((await get(second)).transaction_id, null)
+})
+
+test('correcting a receipt moves an automatic match, but keeps one made by hand', async (t) => {
+  const { db, tx, receipt, match, get } = await setup(t)
+  const id = await receipt()
+  const wrong = await tx(-1234, CARD('1111'))
+  const right = await tx(-2134, CARD('1111'))
+  await match()
+  assert.equal((await get(id)).transaction_id, wrong)
+  const confirm = (total) =>
+    db.query("select confirm_receipt($1,'Test Market North','2027-01-01',$2)", [id, total])
+  await confirm(1234)
+  assert.equal((await get(id)).transaction_id, wrong, 'nothing changed')
+  await confirm(2134)
+  assert.equal((await get(id)).transaction_id, right)
+  await confirm(9999)
+  assert.equal((await get(id)).transaction_id, null, 'nothing fits any more')
+  await db.query('select link_receipt($1,$2)', [id, wrong])
+  await confirm(5000)
+  assert.equal((await get(id)).transaction_id, wrong)
+})
+
+test('the daily limit counts every reading, even of deleted receipts', async (t) => {
+  const { db, as, row, one } = await setup(t)
+  const add = () =>
+    row('insert into receipts(household_id,created_by,photo_count) values ($1,$2,1) returning id', [
+      one.id,
+      u1,
+    ])
+  const { id } = await add()
+  await db.query('select fail_receipt_read($1,1::smallint)', [id])
+  assert.equal((await row('select start_receipt_read($1) n', [id])).n, 2)
+  await db.query('select fail_receipt_read($1,2::smallint)', [id])
+  for (let i = 0; i < 38; i++)
+    await db.query('delete from receipts where id=$1', [(await add()).id])
+  await assert.rejects(add(), /Too many receipts today/)
+  await assert.rejects(row('select start_receipt_read($1) n', [id]), /Too many receipts today/)
+  assert.equal((await row('select status from receipts where id=$1', [id])).status, 'failed')
+  await assert.rejects(db.query('delete from receipt_reads'), /permission denied/)
+  await as(null)
+  await db.query("update receipt_reads set started_at=now() - interval '25 hours'")
+  await as(u1)
+  assert.equal((await row('select start_receipt_read($1) n', [id])).n, 3)
+})
+
 test('a transaction the bank replaced is released and the new one is found', async (t) => {
   const { db, as, one, tx, receipt, match, get, row } = await setup(t)
   const id = await receipt()

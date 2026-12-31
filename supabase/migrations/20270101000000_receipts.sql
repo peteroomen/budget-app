@@ -67,6 +67,43 @@ create policy "Household members can view receipt items" on public.receipt_items
  to authenticated using (exists (select 1 from public.receipts r where r.id = receipt_id
   and r.household_id = public.get_my_household_id()));
 
+-- One row per reading that was started, so the daily limit counts what was paid for, whether or
+-- not the receipt still exists. Internal: clients have no access.
+create table public.receipt_reads (
+ id bigint generated always as identity primary key,
+ household_id uuid not null references public.households(id) on delete cascade,
+ started_at timestamptz not null default now()
+);
+create index idx_receipt_reads_household on public.receipt_reads(household_id, started_at);
+alter table public.receipt_reads enable row level security;
+revoke all on public.receipt_reads from public, anon, authenticated;
+grant all on public.receipt_reads to service_role;
+
+-- Takes one of the household's 40 readings a day, or refuses. The lock means two requests cannot
+-- both take the last one.
+create function public.reserve_receipt_read(p_household uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+ perform pg_advisory_xact_lock(hashtextextended('receipt-reads:' || p_household::text, 0));
+ delete from public.receipt_reads where household_id = p_household and started_at < now() - interval '1 day';
+ if (select count(*) from public.receipt_reads where household_id = p_household) >= 40 then
+  raise exception 'Too many receipts today';
+ end if;
+ insert into public.receipt_reads(household_id) values (p_household);
+end $$;
+revoke all on function public.reserve_receipt_read(uuid) from public, anon, authenticated;
+
+-- Adding a receipt starts its first reading.
+create function public.reserve_first_receipt_read() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+ perform public.reserve_receipt_read(new.household_id);
+ return null;
+end $$;
+revoke all on function public.reserve_first_receipt_read() from public, anon, authenticated;
+create trigger receipts_reserve_read after insert on public.receipts
+ for each row execute function public.reserve_first_receipt_read();
+
 -- Letters and digits only: "PAK'nSAVE North Road" and "Pak N Save C" share a start.
 create function public.receipt_store_key(p_text text) returns text
 language sql immutable set search_path = '' as $$
@@ -78,12 +115,16 @@ revoke all on function public.receipt_store_key(text) from public, anon, authent
 -- one is still running, the receipt is already read, or it has been tried five times. Each
 -- reading is a paid request.
 create function public.start_receipt_read(p_receipt uuid) returns smallint
-language sql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
+declare v_reads smallint; v_household uuid := public.get_my_household_id();
+begin
  update public.receipts set status = 'reading', reads = reads + 1, read_started_at = now()
- where id = p_receipt and household_id = public.get_my_household_id() and reads < 5
+ where id = p_receipt and household_id = v_household and reads < 5
   and (status = 'failed' or (status = 'reading' and read_started_at < now() - interval '5 minutes'))
- returning reads
-$$;
+ returning reads into v_reads;
+ if v_reads is not null then perform public.reserve_receipt_read(v_household); end if;
+ return v_reads;
+end $$;
 revoke all on function public.start_receipt_read(uuid) from public, anon;
 grant execute on function public.start_receipt_read(uuid) to authenticated;
 
@@ -119,7 +160,9 @@ begin
  if jsonb_typeof(p_read -> 'items') is distinct from 'array' or jsonb_array_length(p_read -> 'items') > 300 then
   raise exception 'Invalid receipt items';
  end if;
- if v_reason is null and exists (select 1 from public.receipts d where d.household_id = v.household_id
+ -- Comes before a warning about the items: a second scan that also misread a line must not
+ -- compete with the first one for its transaction.
+ if exists (select 1 from public.receipts d where d.household_id = v.household_id
    and d.id <> v.id and d.status = 'ready' and d.total_cents = v_total and d.purchased_on = v_date
    and left(public.receipt_store_key(d.store), 4) = left(public.receipt_store_key(v_store), 4)) then
   v_reason := 'duplicate';
@@ -137,19 +180,6 @@ begin
 end $$;
 revoke all on function public.save_receipt_read(uuid, jsonb) from public, anon;
 grant execute on function public.save_receipt_read(uuid, jsonb) to authenticated;
-
--- A person checked the header. Clears the review flag, so a "duplicate" can be kept.
-create function public.confirm_receipt(p_receipt uuid, p_store text, p_date date, p_total integer)
-returns void language plpgsql security definer set search_path = '' as $$
-begin
- if p_store is null or p_date is null or p_total is null then raise exception 'Store, date and total are needed'; end if;
- update public.receipts set store = trim(p_store), purchased_on = p_date, total_cents = p_total,
-  review_reason = null
- where id = p_receipt and household_id = public.get_my_household_id() and status = 'ready';
- if not found then raise exception 'Receipt not found'; end if;
-end $$;
-revoke all on function public.confirm_receipt(uuid, text, date, integer) from public, anon;
-grant execute on function public.confirm_receipt(uuid, text, date, integer) to authenticated;
 
 -- Unfiled receipts and the transactions each could belong to. `clear` means the store or card
 -- agrees as well as the exact amount and date window, and the cards do not differ. A different
@@ -203,6 +233,29 @@ end $$;
 revoke all on function public.match_receipts(uuid) from public, anon;
 grant execute on function public.match_receipts(uuid) to authenticated, service_role;
 
+-- A person checked the header. Clears the review flag, so a "duplicate" can be kept. If a detail
+-- that matching uses has changed, an automatic match is worked out again in the same step, so a
+-- receipt never stays on a transaction that no longer fits. A match made by hand is kept.
+create function public.confirm_receipt(p_receipt uuid, p_store text, p_date date, p_total integer)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v public.receipts; v_household uuid := public.get_my_household_id();
+begin
+ if p_store is null or p_date is null or p_total is null then raise exception 'Store, date and total are needed'; end if;
+ -- The matcher's lock first, so the two always lock in the same order.
+ perform pg_advisory_xact_lock(hashtextextended('receipts:' || v_household::text, 0));
+ select * into v from public.receipts where id = p_receipt and household_id = v_household
+  and status = 'ready' for update;
+ if not found then raise exception 'Receipt not found'; end if;
+ update public.receipts set store = trim(p_store), purchased_on = p_date, total_cents = p_total,
+  review_reason = null where id = p_receipt;
+ if v.match_source = 'auto' and (v.store, v.purchased_on, v.total_cents) is distinct from (trim(p_store), p_date, p_total) then
+  update public.receipts set transaction_id = null, match_source = null, matched_at = null where id = p_receipt;
+ end if;
+ perform public.match_receipts();
+end $$;
+revoke all on function public.confirm_receipt(uuid, text, date, integer) from public, anon;
+grant execute on function public.confirm_receipt(uuid, text, date, integer) to authenticated;
+
 -- What a person could file one receipt against, best first.
 create function public.receipt_suggestions(p_receipt uuid)
 returns table(transaction_id uuid, clear boolean)
@@ -250,7 +303,7 @@ grant execute on function public.link_receipt(uuid, uuid) to authenticated;
 
 -- ADR 010: connector (OAuth client) tokens are read-only on every public table.
 do $$ declare t text; begin
- foreach t in array array['receipts', 'receipt_items'] loop
+ foreach t in array array['receipts', 'receipt_items', 'receipt_reads'] loop
   execute format('create trigger oauth_read_only before insert or update or delete on public.%I for each row execute function public.reject_oauth_client_write()', t);
   execute format('create trigger oauth_read_only_truncate before truncate on public.%I for each statement execute function public.reject_oauth_client_write()', t);
  end loop;

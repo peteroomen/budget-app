@@ -329,7 +329,11 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
   failed or stuck receipt (five at most), and mark one reading failed without undoing a later one.
 - `save_receipt_read(uuid, jsonb)`: replaces the reading of a receipt in `reading`, and flags a
   second scan of the same purchase as `duplicate`.
-- `confirm_receipt(uuid, text, date, integer)`: a person's corrected store, date and total.
+- `receipt_reads`: one row per reading started in the last day, for the limit of 40 per household.
+  Internal: no client access. A new receipt and `start_receipt_read` each take one through
+  `reserve_receipt_read(uuid)`.
+- `confirm_receipt(uuid, text, date, integer)`: a person's corrected store, date and total. Works
+  out an automatic match again if they changed.
 - `match_receipts(uuid)`: files clear matches and returns how many. A signed-in caller always
   works on their active household. The service role names one.
 - `receipt_suggestions(uuid)`: transactions a person could choose for one receipt.
