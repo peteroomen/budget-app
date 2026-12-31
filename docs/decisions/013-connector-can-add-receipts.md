@@ -16,8 +16,9 @@ that any write feature needs a deliberate, narrow exception.
   match is clear. `connector_link_receipt` files a receipt or undoes a match. All other tables keep
   the ADR 010 trigger unchanged.
 - **The receipt tables get their own guard.** It lets a connector write through only from inside
-  those functions. It checks a transaction setting and that the statement is not running as the
-  client's own role, so a client that sets the setting itself is still refused.
+  those functions, which hold a key for the length of the call. The key is in a schema that clients
+  cannot read, so a client that sets the flag itself is refused, including through the app's own
+  receipt functions such as `confirm_receipt`.
 - **No photo.** The chat reads the receipt and sends text. Connector tokens still have no access to
   the photo bucket.
 - **The same checks as a scan.** The items must add up to the total. The tool refuses a difference
@@ -25,7 +26,8 @@ that any write feature needs a deliberate, narrow exception.
 - **Safe to repeat.** Sending the same purchase again returns the receipt that is already saved.
 - **Limits.** Adding counts towards the 40 receipts a day. The connector cannot delete a receipt or
   change its details.
-- **Card numbers stay out of every tool response.**
+- **Card numbers stay out of the receipt tools.** They are also removed from bank descriptions there.
+  `search_transactions` still returns descriptions as the bank wrote them.
 
 ## Consequences
 

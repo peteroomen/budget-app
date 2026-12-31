@@ -17,10 +17,16 @@ function summary(r: ReceiptSummary) {
   }
 }
 
+/** ANZ puts the masked card in the description, and sometimes in the merchant name. */
+function withoutCard(text: string) {
+  const rest = text.replace(/(card number:\s*)?\d{4}([ -]\*{4}){2}[ -]\d{4}/gi, ' ')
+  return rest.replace(/\s+/g, ' ').trim() || 'Card purchase'
+}
+
 const bankRow = (t: ReceiptTransaction) => ({
   transaction_id: t.id,
   date: t.date,
-  merchant: t.merchant_name ?? t.description,
+  merchant: withoutCard(t.merchant_name ?? t.description),
   amount_cents: t.amount_cents,
   amount: money(t.amount_cents),
 })

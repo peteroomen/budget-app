@@ -503,6 +503,27 @@ test('a receipt from chat must add up before it is saved, and never returns the 
   assert.ok(!JSON.stringify(logs).includes('Test Market'))
 })
 
+test('receipt tools remove the card from bank descriptions', async () => {
+  const bank = (merchant_name, description) => ({
+    id: 't',
+    date: '2026-12-07',
+    amount_cents: -1000,
+    merchant_name,
+    description,
+  })
+  data.saved.suggestions = [
+    bank(null, 'Test Market N Card number: 4000 **** **** 1111'),
+    bank('4000-****-****-1111  DF TEST MARKET', 'x'),
+    bank('4000-****-****-1111', 'x'),
+  ]
+  const { possible_transactions } = await call('get_receipts', { receipt_id: RECEIPT })
+  assert.deepEqual(
+    possible_transactions.map((t) => t.merchant),
+    ['Test Market N', 'DF TEST MARKET', 'Card purchase']
+  )
+  data.saved.suggestions = []
+})
+
 test('filing passes the choice through; undo is a null transaction', async () => {
   await call('file_receipt', { receipt_id: RECEIPT, transaction_id: null })
   assert.deepEqual(data.calls.at(-1), ['link', RECEIPT, null])

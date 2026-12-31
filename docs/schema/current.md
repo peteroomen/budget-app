@@ -338,6 +338,7 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
 - `connector_add_receipt(jsonb)` and `connector_link_receipt(uuid, uuid)`
   (`20270101000001_receipts_connector.sql`, ADR 013): the only writes a connector token can make
   apart from its call log. `receipts` and `receipt_items` use `reject_oauth_receipt_write()` for
-  their `oauth_read_only` trigger, which lets these two through. `photo_count` is 0 for these.
+  their `oauth_read_only` trigger, which lets these two through. They hold the key in
+  `connector_private.receipt_key`, which no client can read. `photo_count` is 0 for these.
 - Private storage bucket `receipts`, path `{household_id}/{receipt_id}/{n}.jpg`. Household members
   only, and never connector tokens.

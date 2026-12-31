@@ -303,13 +303,19 @@ test('the connector can add, file and undo a receipt, and do nothing else', asyn
     for (const [sql, args] of [
       ['delete from receipts where id=$1', [added.receipt_id]],
       ['insert into receipts(household_id,created_by,photo_count) values ($1,$2,1)', [two.id, u1]],
+      ["select confirm_receipt($1,'Changed','2027-01-01',5)", [added.receipt_id]],
+      ['select link_receipt($1,null)', [added.receipt_id]],
+      ['select key from connector_private.receipt_key', []],
       ['update transactions set notes=$1 where id=$2', ['hi', bank]],
       ['delete from transactions where id=$1', [bank]],
     ])
-      await assert.rejects(db.query(sql, args), /read-only|row-level security/, sql)
+      await assert.rejects(
+        db.query(sql, args),
+        /read-only|row-level security|permission denied/,
+        sql
+      )
   }
   await db.query("select set_config('tide.connector_receipt','',false)")
-  await assert.rejects(db.query('select link_receipt($1,null)', [added.receipt_id]), /read-only/)
   await db.query("select log_mcp_call('save_receipt','{}','ok',1,1)")
 
   await as(u2, 'claude')

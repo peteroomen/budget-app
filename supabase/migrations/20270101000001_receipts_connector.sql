@@ -7,18 +7,32 @@ begin;
 alter table public.receipts drop constraint receipts_photo_count_check;
 alter table public.receipts add constraint receipts_photo_count_check check (photo_count between 0 and 8);
 
--- As reject_oauth_client_write, but it lets the two functions below through. Both conditions are
--- needed: the setting is only ever turned on inside them, and a client's own statements run as
--- `authenticated`, so even a client that could turn it on would still be refused.
+-- The key that opens the receipt tables to a connector, for the length of one call. Only the
+-- functions below can read it, so a client cannot open them by setting the flag itself, not even
+-- through the app's own receipt functions. New in every database, and never leaves it.
+create schema connector_private;
+revoke all on schema connector_private from public, anon, authenticated;
+create table connector_private.receipt_key (
+ only_row boolean primary key default true check (only_row),
+ key uuid not null default gen_random_uuid()
+);
+revoke all on connector_private.receipt_key from public, anon, authenticated;
+insert into connector_private.receipt_key default values;
+
+-- As reject_oauth_client_write, but it lets a call that holds the key through.
 create function public.reject_oauth_receipt_write() returns trigger
 language plpgsql set search_path = '' as $$
 begin
- if public.oauth_client_id() is not null
-   and (coalesce(current_setting('tide.connector_receipt', true), '') <> 'on'
-    or current_user in ('authenticated', 'anon')) then
-  raise exception 'Connected apps have read-only access' using errcode = '42501';
+ if public.oauth_client_id() is null then return coalesce(new, old); end if;
+ -- A client's own statements run as `authenticated`, which cannot read the key. Kept as its own
+ -- step, because one combined condition would fail on that permission instead of this message.
+ if current_user not in ('authenticated', 'anon') then
+  if exists (select 1 from connector_private.receipt_key
+    where key::text = current_setting('tide.connector_receipt', true)) then
+   return coalesce(new, old);
+  end if;
  end if;
- return coalesce(new, old);
+ raise exception 'Connected apps have read-only access' using errcode = '42501';
 end $$;
 revoke all on function public.reject_oauth_receipt_write() from public, anon, authenticated;
 do $$ declare t text; begin
@@ -51,7 +65,7 @@ begin
    and r.created_at > now() - interval '1 day') >= 40 then
   raise exception 'Too many receipts today';
  end if;
- perform set_config('tide.connector_receipt', 'on', true);
+ perform set_config('tide.connector_receipt', (select key::text from connector_private.receipt_key), true);
  insert into public.receipts(household_id, created_by, photo_count)
  values (v_household, auth.uid(), 0) returning id into v_id;
  perform public.save_receipt_read(v_id, p_read);
@@ -67,7 +81,7 @@ create function public.connector_link_receipt(p_receipt uuid, p_transaction uuid
 language plpgsql security definer set search_path = '' as $$
 begin
  if public.oauth_client_id() is null then raise exception 'Not a connector session'; end if;
- perform set_config('tide.connector_receipt', 'on', true);
+ perform set_config('tide.connector_receipt', (select key::text from connector_private.receipt_key), true);
  perform public.link_receipt(p_receipt, p_transaction);
  perform set_config('tide.connector_receipt', '', true);
 end $$;
