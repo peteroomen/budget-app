@@ -97,7 +97,7 @@ test('photos are checked by content, count and size', async () => {
 })
 
 /** A stand-in for the Supabase client that records what was asked of it. */
-function fakeDb({ count = 0, uploadError = null, row = null } = {}) {
+function fakeDb({ count = 0, uploadError = null, row = null, attempt = 2, after = 'failed' } = {}) {
   const log = []
   const query = (table) => {
     const q = {
@@ -117,6 +117,9 @@ function fakeDb({ count = 0, uploadError = null, row = null } = {}) {
     from: query,
     rpc: async (name, args) => {
       if (name === 'get_my_household_id') return { data: 'house', error: null }
+      if (name === 'start_receipt_read') return { data: attempt, error: null }
+      if (name === 'fail_receipt_read')
+        return (log.push([name, args.p_read]), { data: after, error: null })
       log.push([name, args?.p_read?.review_reason])
       return { error: null }
     },
@@ -149,7 +152,7 @@ test('a failed reading keeps the photos so it can be read again', async (t) => {
     throw new Error('overloaded')
   })
   assert.equal(result.data.status, 'failed')
-  assert.deepEqual(db.log.at(-1), ['update', 'failed'])
+  assert.deepEqual(db.log.at(-1), ['fail_receipt_read', 1])
   assert.ok(!names(db).includes('remove'))
 
   const again = fakeDb({ row: { household_id: 'house', photo_count: 1, status: 'failed' } })
@@ -158,6 +161,19 @@ test('a failed reading keeps the photos so it can be read again', async (t) => {
     return reading()
   })
   assert.equal(retried.data.status, 'ready')
+})
+
+test('two readings of one receipt: one is refused, and a late failure reports the good one', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const row = { household_id: 'house', photo_count: 1, status: 'reading' }
+  const busy = await rereadReceipt(fakeDb({ row, attempt: null }), 'id', async () =>
+    assert.fail('must not read')
+  )
+  assert.match(busy.error, /being read now/)
+  const late = await rereadReceipt(fakeDb({ row, after: 'ready' }), 'id', async () => {
+    throw new Error('slow and wrong')
+  })
+  assert.equal(late.data.status, 'ready')
 })
 
 test('no reading is paid for when saving fails or the daily limit is reached', async () => {

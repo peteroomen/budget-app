@@ -26,6 +26,7 @@ export function photoPaths(householdId: string, receiptId: string, count: number
 async function readInto(
   db: SupabaseClient,
   id: string,
+  attempt: number,
   photos: ReceiptPhoto[],
   reader: Reader
 ): Promise<ScanResult> {
@@ -36,8 +37,9 @@ async function readInto(
     if (error) throw new Error(error.message)
   } catch (error) {
     console.error('[receipts] read:', error instanceof Error ? error.message : error)
-    await db.from('receipts').update({ status: 'failed' }).eq('id', id)
-    return { data: { id, status: 'failed' }, error: null }
+    // Another reading may have finished or started meanwhile, so ask what is true now.
+    const { data: status } = await db.rpc('fail_receipt_read', { p_receipt: id, p_read: attempt })
+    return { data: { id, status: status === 'ready' ? 'ready' : 'failed' }, error: null }
   }
   const { error } = await db.rpc('match_receipts')
   if (error) console.error('[receipts] match:', error.message)
@@ -84,7 +86,7 @@ export async function scanReceipt(
     await db.from('receipts').delete().eq('id', id)
     return { data: null, error: 'Unable to save the photos. Please retry.' }
   }
-  return readInto(db, id, photos, reader)
+  return readInto(db, id, 1, photos, reader)
 }
 
 /** Reads a failed or stuck receipt again from its saved photos. */
@@ -111,7 +113,13 @@ export async function rereadReceipt(
     if (!bytes || !type) return { data: null, error: 'The photos are missing. Scan it again.' }
     photos.push({ bytes, type })
   }
-  const { error } = await db.from('receipts').update({ status: 'reading' }).eq('id', id)
+  // One at a time: this refuses while another reading runs, so nothing is paid for twice.
+  const { data: attempt, error } = await db.rpc('start_receipt_read', { p_receipt: id })
   if (error) return { data: null, error: 'Unable to read the receipt. Please retry.' }
-  return readInto(db, id, photos, reader)
+  if (typeof attempt !== 'number')
+    return {
+      data: null,
+      error: 'It is being read now, or has been tried too often. Wait a few minutes or scan again.',
+    }
+  return readInto(db, id, attempt, photos, reader)
 }
