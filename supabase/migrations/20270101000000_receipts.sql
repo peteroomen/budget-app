@@ -10,6 +10,9 @@ create table public.receipts (
  household_id uuid not null references public.households(id) on delete cascade,
  created_by uuid references auth.users(id) on delete set null,
  status text not null default 'reading' check (status in ('reading','ready','failed')),
+ -- Which reading is current, and when it started. A late, failed one must not undo a later one.
+ reads smallint not null default 1,
+ read_started_at timestamptz not null default now(),
  photo_count smallint not null check (photo_count between 1 and 8),
  store text check (length(store) between 1 and 120),
  purchased_on date,
@@ -51,7 +54,6 @@ alter table public.receipt_items enable row level security;
 revoke all on public.receipts, public.receipt_items from public, anon, authenticated;
 grant select, delete on public.receipts to authenticated;
 grant insert (id, household_id, created_by, photo_count) on public.receipts to authenticated;
-grant update (status) on public.receipts to authenticated;
 grant select on public.receipt_items to authenticated;
 grant all on public.receipts, public.receipt_items to service_role;
 
@@ -59,9 +61,6 @@ create policy "Household members can view receipts" on public.receipts for selec
  to authenticated using (household_id = public.get_my_household_id());
 create policy "Household members can add receipts" on public.receipts for insert
  to authenticated with check (household_id = public.get_my_household_id() and created_by = auth.uid());
-create policy "Household members can update receipts" on public.receipts for update
- to authenticated using (household_id = public.get_my_household_id())
- with check (household_id = public.get_my_household_id());
 create policy "Household members can delete receipts" on public.receipts for delete
  to authenticated using (household_id = public.get_my_household_id());
 create policy "Household members can view receipt items" on public.receipt_items for select
@@ -74,6 +73,34 @@ language sql immutable set search_path = '' as $$
  select regexp_replace(upper(coalesce(p_text, '')), '[^A-Z0-9]', '', 'g')
 $$;
 revoke all on function public.receipt_store_key(text) from public, anon, authenticated;
+
+-- Starts another reading of a receipt that failed or got stuck. Returns its number, or null if
+-- one is still running, the receipt is already read, or it has been tried five times. Each
+-- reading is a paid request.
+create function public.start_receipt_read(p_receipt uuid) returns smallint
+language sql security definer set search_path = '' as $$
+ update public.receipts set status = 'reading', reads = reads + 1, read_started_at = now()
+ where id = p_receipt and household_id = public.get_my_household_id() and reads < 5
+  and (status = 'failed' or (status = 'reading' and read_started_at < now() - interval '5 minutes'))
+ returning reads
+$$;
+revoke all on function public.start_receipt_read(uuid) from public, anon;
+grant execute on function public.start_receipt_read(uuid) to authenticated;
+
+-- Marks one reading as failed, unless it finished or another has started since. Returns the
+-- receipt's real status.
+create function public.fail_receipt_read(p_receipt uuid, p_read smallint) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v_status text;
+begin
+ update public.receipts set status = 'failed' where id = p_receipt
+  and household_id = public.get_my_household_id() and status = 'reading' and reads = p_read;
+ select status into v_status from public.receipts where id = p_receipt
+  and household_id = public.get_my_household_id();
+ return v_status;
+end $$;
+revoke all on function public.fail_receipt_read(uuid, smallint) from public, anon;
+grant execute on function public.fail_receipt_read(uuid, smallint) to authenticated;
 
 -- Stores one reading, replacing any earlier one. Never touches a link.
 create function public.save_receipt_read(p_receipt uuid, p_read jsonb) returns void
@@ -125,13 +152,15 @@ revoke all on function public.confirm_receipt(uuid, text, date, integer) from pu
 grant execute on function public.confirm_receipt(uuid, text, date, integer) to authenticated;
 
 -- Unfiled receipts and the transactions each could belong to. `clear` means the store or card
--- agrees as well as the exact amount and date window.
+-- agrees as well as the exact amount and date window, and the cards do not differ. A different
+-- card is only a suggestion: phone payments print the phone's card number, not the bank's.
 create function public.receipt_candidates(p_household uuid)
 returns table(receipt_id uuid, transaction_id uuid, clear boolean)
 language sql stable security definer set search_path = '' as $$
  select r.id, t.id,
   c.last4 = r.card_last4 is true
-   or (length(k.store) = 4 and position(k.store in k.merchant) > 0)
+   or ((c.last4 is null or r.card_last4 is null)
+    and length(k.store) = 4 and position(k.store in k.merchant) > 0)
  from public.receipts r
  join public.accounts a on a.household_id = r.household_id
  join public.transactions t on t.account_id = a.id and t.amount_cents = -r.total_cents
@@ -142,8 +171,6 @@ language sql stable security definer set search_path = '' as $$
   public.receipt_store_key(t.description) as merchant) k
  where r.household_id = p_household and r.status = 'ready' and r.transaction_id is null
   and not exists (select 1 from public.receipts o where o.transaction_id = t.id)
-  -- Different cards are different purchases, whatever else agrees.
-  and (c.last4 is null or r.card_last4 is null or c.last4 = r.card_last4)
 $$;
 revoke all on function public.receipt_candidates(uuid) from public, anon, authenticated;
 
@@ -185,6 +212,14 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.receipt_suggestions(uuid) from public, anon;
 grant execute on function public.receipt_suggestions(uuid) to authenticated;
+
+-- Receipts with something for a person to choose from.
+create function public.receipts_with_suggestions() returns setof uuid
+language sql stable security definer set search_path = '' as $$
+ select distinct receipt_id from public.receipt_candidates(public.get_my_household_id())
+$$;
+revoke all on function public.receipts_with_suggestions() from public, anon;
+grant execute on function public.receipts_with_suggestions() to authenticated;
 
 -- File by hand, or undo with a null transaction. The amount may differ: a gift card can pay part.
 create function public.link_receipt(p_receipt uuid, p_transaction uuid) returns void

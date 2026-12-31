@@ -320,17 +320,20 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
   `failed`; `photo_count`; `store`; `purchased_on`; `total_cents` (positive, the amount charged);
   `card_last4`; `review_reason` `missing` | `total` | `duplicate`; `transaction_id` FK (unique, set
   null on delete); `match_source` `auto` | `manual`; `matched_at`; `rejected_transaction_ids`;
-  timestamps. RLS: active household. Clients insert a new row, change `status` and delete. All
-  other changes go through the functions below.
+  `reads` and `read_started_at` (the current reading); timestamps. RLS: active household. Clients
+  insert a new row and delete. All other changes go through the functions below.
 - `receipt_items`: `receipt_id` FK (cascade); `position`; `raw_text` as printed; plain `name`;
   `quantity`; `size_amount` and `size_unit` (`g`, `ml`, `count`) of one; `amount_cents` for the
   line (negative for a special); `kind` `food` | `household` | `other` | `discount`; `unsure`.
+- `start_receipt_read(uuid)` and `fail_receipt_read(uuid, smallint)`: start another reading of a
+  failed or stuck receipt (five at most), and mark one reading failed without undoing a later one.
 - `save_receipt_read(uuid, jsonb)`: replaces the reading of a receipt in `reading`, and flags a
   second scan of the same purchase as `duplicate`.
 - `confirm_receipt(uuid, text, date, integer)`: a person's corrected store, date and total.
 - `match_receipts(uuid)`: files clear matches and returns how many. A signed-in caller always
   works on their active household. The service role names one.
 - `receipt_suggestions(uuid)`: transactions a person could choose for one receipt.
+- `receipts_with_suggestions()`: receipts that have any.
 - `link_receipt(uuid, uuid)`: files by hand, or undoes with a null transaction.
 - Private storage bucket `receipts`, path `{household_id}/{receipt_id}/{n}.jpg`. Household members
   only, and never connector tokens.
