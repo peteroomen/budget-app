@@ -61,7 +61,7 @@ export const getBudgetVsActual = defineTool({
       capsForMonth(data, month),
       data.focusGoals(),
     ])
-    const status = monthStatus(month)
+    const status = monthStatus(month, new Date(`${today}T00:00:00Z`))
     const fraction =
       status.status === 'in_progress' ? status.dayOfMonth! / status.daysInMonth! : null
     const rows = budgetsWithActuals(snapshot)
