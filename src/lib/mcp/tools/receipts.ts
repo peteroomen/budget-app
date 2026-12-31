@@ -17,9 +17,9 @@ function summary(r: ReceiptSummary) {
   }
 }
 
-/** ANZ puts the masked card in the description, and sometimes in the merchant name. */
+/** Any masked card, long or short ("**** 1111"). ANZ puts it in the description, and sometimes in the merchant name. */
 function withoutCard(text: string) {
-  const rest = text.replace(/(card number:\s*)?\d{4}([ -]\*{4}){2}[ -]\d{4}/gi, ' ')
+  const rest = text.replace(/(card number:\s*)?(\d{4}[ -]+)?\*[* -]*\d{4}(?!\d)/gi, ' ')
   return rest.replace(/\s+/g, ' ').trim() || 'Card purchase'
 }
 

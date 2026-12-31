@@ -524,11 +524,19 @@ test('receipt tools remove the card from bank descriptions', async () => {
     bank(null, 'Test Market N Card number: 4000 **** **** 1111'),
     bank('4000-****-****-1111  DF TEST MARKET', 'x'),
     bank('4000-****-****-1111', 'x'),
+    bank('Test Market **** 1111', 'x'),
+    bank(null, 'Test Market ****-****-1111 Hamilton 12345'),
   ]
   const { possible_transactions } = await call('get_receipts', { receipt_id: RECEIPT })
   assert.deepEqual(
     possible_transactions.map((t) => t.merchant),
-    ['Test Market N', 'DF TEST MARKET', 'Card purchase']
+    [
+      'Test Market N',
+      'DF TEST MARKET',
+      'Card purchase',
+      'Test Market',
+      'Test Market Hamilton 12345',
+    ]
   )
   assert.ok(!/1111|\*{4}/.test(JSON.stringify(possible_transactions)))
   data.saved.suggestions = []
