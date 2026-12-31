@@ -117,7 +117,33 @@ const data = {
   async focusGoals() {
     return focusRows
   },
+  saved: null,
+  async receipts() {
+    return this.saved ? [this.saved] : []
+  },
+  async receipt(id) {
+    return this.saved?.id === id ? this.saved : null
+  },
+  async addReceipt(read) {
+    const alreadySaved = this.saved !== null
+    this.saved ??= {
+      ...read,
+      id: RECEIPT,
+      status: 'ready',
+      transaction_id: null,
+      match_source: null,
+      created_at: '2026-12-08T00:00:00Z',
+      read_started_at: '2026-12-08T00:00:00Z',
+      transaction: null,
+      suggestions: [],
+    }
+    return { id: RECEIPT, alreadySaved }
+  },
+  async linkReceipt(id, transactionId) {
+    this.calls.push(['link', id, transactionId])
+  },
 }
+const RECEIPT = '33333333-3333-4333-8333-333333333333'
 const logs = []
 const log = async (...args) => {
   logs.push(args)
@@ -128,9 +154,16 @@ const call = async (name, args = {}) => {
   return { ...JSON.parse(res.content[0].text), isError: res.isError === true }
 }
 
-test('ten read-only tools whose names match the audit-log allowlist', () => {
-  const migration = readFileSync('supabase/migrations/20261208000001_mcp_read_only.sql', 'utf8')
-  assert.equal(TOOLS.length, 10)
+test('tool names match the audit-log allowlist, and only the receipt tools write', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20270101000001_receipts_connector.sql',
+    'utf8'
+  )
+  assert.equal(TOOLS.length, 13)
+  assert.deepEqual(
+    TOOLS.filter((t) => t.writes).map((t) => t.name),
+    ['save_receipt', 'file_receipt']
+  )
   for (const t of TOOLS) assert.ok(migration.includes(`'${t.name}'`), t.name)
 })
 
@@ -343,9 +376,9 @@ test('MCP protocol: initialize, list read-only tools, call a tool (stateless JSO
   })
   assert.match(init.result.instructions, /read-only/)
   const list = await rpc({ method: 'tools/list' })
-  assert.equal(list.result.tools.length, 10)
+  assert.equal(list.result.tools.length, 13)
   for (const t of list.result.tools) {
-    assert.equal(t.annotations.readOnlyHint, true)
+    assert.equal(t.annotations.readOnlyHint, !['save_receipt', 'file_receipt'].includes(t.name))
     assert.equal(t.annotations.destructiveHint, false)
   }
   const detail = list.result.tools.find((t) => t.name === 'get_category_detail')
@@ -388,7 +421,7 @@ test('route: 404 when disabled, 401 with resource metadata without a token, 405 
   }
 })
 
-test('static guard: connector code never writes or uses the service role', () => {
+test('static guard: connector code writes only through the receipt functions', () => {
   const files = []
   const walk = (dir) => {
     for (const f of readdirSync(dir)) {
@@ -399,7 +432,13 @@ test('static guard: connector code never writes or uses the service role', () =>
   }
   walk('src/lib/mcp')
   walk('src/app/api/mcp')
-  const allowedRpc = new Set(['financial_snapshot', 'archived_budget_caps', 'log_mcp_call'])
+  const allowedRpc = new Set([
+    'financial_snapshot',
+    'archived_budget_caps',
+    'log_mcp_call',
+    'connector_add_receipt',
+    'connector_link_receipt',
+  ])
   for (const file of files) {
     const src = readFileSync(file, 'utf8')
     for (const bad of [
@@ -416,6 +455,57 @@ test('static guard: connector code never writes or uses the service role', () =>
       assert.ok(allowedRpc.has(name), `${file} calls ${name}`)
   }
   assert.ok(files.length >= 10)
+})
+
+const receiptLine = (raw_text, amount, extra = {}) => ({
+  raw_text,
+  name: raw_text.toLowerCase(),
+  quantity: 1,
+  size_amount: null,
+  size_unit: null,
+  amount,
+  kind: 'food',
+  ...extra,
+})
+const chatReceipt = (extra = {}) => ({
+  store: 'Test Market North',
+  purchased_on: '2026-12-07',
+  purchase_total: 10,
+  card_charged: null,
+  card_last4: '1111',
+  items: [receiptLine('APPLES', 7), receiptLine('SOAP', 3, { kind: 'household' })],
+  ...extra,
+})
+
+test('a receipt from chat must add up before it is saved, and never returns the card', async () => {
+  data.saved = null
+  const short = await call('save_receipt', chatReceipt({ purchase_total: 12 }))
+  assert.equal(short.isError, true)
+  assert.match(short.error.message, /add up to \$10\.00 but the total is \$12\.00/)
+  assert.equal(short.error.difference_cents, -200)
+  assert.equal(
+    (await call('save_receipt', chatReceipt({ purchased_on: '2027-12-07' }))).isError,
+    true
+  )
+  assert.equal(data.saved, null)
+
+  const saved = await call('save_receipt', chatReceipt())
+  assert.equal(saved.already_saved, false)
+  assert.equal(saved.total_cents, 1000)
+  assert.equal(saved.food_cents, 700)
+  assert.equal(saved.household_cents, 300)
+  assert.equal((await call('save_receipt', chatReceipt())).already_saved, true)
+  const read = await call('get_receipts', { receipt_id: RECEIPT })
+  assert.equal(read.items.length, 2)
+  assert.ok(!JSON.stringify([saved, read]).includes('1111'))
+  assert.equal((await call('get_receipts')).receipts.length, 1)
+  assert.deepEqual(logs.at(-1)[1], { limit: 20 })
+  assert.ok(!JSON.stringify(logs).includes('Test Market'))
+})
+
+test('filing passes the choice through; undo is a null transaction', async () => {
+  await call('file_receipt', { receipt_id: RECEIPT, transaction_id: null })
+  assert.deepEqual(data.calls.at(-1), ['link', RECEIPT, null])
 })
 
 const goalRow = (id, started_on, ended_on, target_cents, style = 'lumpy') => ({

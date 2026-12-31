@@ -2,6 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { snapshotWith, type FinancialSnapshot } from '@/lib/queries/financial-snapshot'
 import { readAll } from '@/lib/queries/all-rows'
 import type { BalancePoint } from '@/lib/finance/balances'
+import { loadReceipt, loadReceipts, type LoadedReceipt } from '@/lib/receipts/load'
+import type { ReceiptRead } from '@/lib/receipts/parse'
+import type { ReceiptSummary } from '@/lib/receipts/state'
 import type { Account, FocusGoal } from '@/types'
 import { ToolError } from './common'
 
@@ -12,7 +15,7 @@ export interface ImportRecord {
   imported_count: number
 }
 
-/** Everything the tools read. Injected so tools are tested without a database. */
+/** Everything the tools read, and the two receipt changes. Injected so tools are tested without a database. */
 export interface McpData {
   snapshot(from: string, to: string): Promise<FinancialSnapshot>
   accounts(): Promise<Account[]>
@@ -23,13 +26,21 @@ export interface McpData {
   dataStart(): Promise<string | null>
   /** Every focus goal row (active, ended and upcoming), oldest first. */
   focusGoals(): Promise<FocusGoal[]>
+  receipts(limit: number): Promise<ReceiptSummary[]>
+  receipt(id: string): Promise<LoadedReceipt | null>
+  addReceipt(read: ReceiptRead): Promise<{ id: string; alreadySaved: boolean }>
+  /** A null transaction undoes the match. */
+  linkReceipt(id: string, transactionId: string | null): Promise<void>
 }
 
 function unavailable(): never {
   throw new ToolError('unavailable', 'Tide data is unavailable. Please retry.')
 }
 
-/** Read-only access as the token's user. RLS scopes every query to the active household. */
+/**
+ * Access as the token's user. RLS scopes every query to the active household, and the database
+ * refuses every write except the two connector receipt functions (ADR 010 and 013).
+ */
 export function supabaseData(db: SupabaseClient): McpData {
   let firstDate: Promise<string | null> | null = null
   return {
@@ -97,6 +108,28 @@ export function supabaseData(db: SupabaseClient): McpData {
       } catch {
         unavailable()
       }
+    },
+    receipts: (limit) => loadReceipts(db, limit).catch(unavailable),
+    receipt: (id) => loadReceipt(db, id).catch(unavailable),
+    async addReceipt(read) {
+      const { data, error } = await db
+        .rpc('connector_add_receipt', { p_read: read })
+        .single<{ receipt_id: string; already_saved: boolean }>()
+      if (error?.message.includes('Too many receipts'))
+        throw new ToolError('invalid_input', 'Tide takes 40 receipts a day. Try again tomorrow.')
+      if (error || !data) unavailable()
+      return { id: data.receipt_id, alreadySaved: data.already_saved }
+    },
+    async linkReceipt(id, transactionId) {
+      const { error } = await db.rpc('connector_link_receipt', {
+        p_receipt: id,
+        p_transaction: transactionId,
+      })
+      const known = error?.message.match(
+        /(Receipt|Transaction) not found|That transaction already has a receipt/
+      )
+      if (known) throw new ToolError('not_found', known[0])
+      if (error) unavailable()
     },
     async archivedCaps(month) {
       const { data, error } = await db.rpc('archived_budget_caps', { p_month: month })

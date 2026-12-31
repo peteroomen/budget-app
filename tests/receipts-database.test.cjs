@@ -267,3 +267,55 @@ test('households are separate, and connector tokens can only read', async (t) =>
   await db.query('delete from receipts where id=$1', [id])
   assert.equal((await row('select count(*)::int n from receipt_items')).n, 0)
 })
+
+test('the connector can add, file and undo a receipt, and do nothing else', async (t) => {
+  const { db, as, row, tx, get, two } = await setup(t)
+  const bank = await tx(-1234, CARD('1111'))
+  const read = (extra = {}) =>
+    JSON.stringify({
+      store: 'Test Market North',
+      purchased_on: '2027-01-01',
+      total_cents: 1234,
+      card_last4: '1111',
+      review_reason: null,
+      items: [{ raw_text: 'MILK', name: 'milk', quantity: 1, amount_cents: 1234, kind: 'food' }],
+      ...extra,
+    })
+  const add = (r) => row('select * from connector_add_receipt($1)', [r])
+  await assert.rejects(add(read()), /Not a connector session/, 'the app has its own way in')
+
+  await as(u1, 'claude')
+  const added = await add(read())
+  assert.equal(added.already_saved, false)
+  assert.equal((await get(added.receipt_id)).transaction_id, bank, 'a clear match files itself')
+  assert.deepEqual(await add(read({ store: 'TEST MARKET' })), {
+    receipt_id: added.receipt_id,
+    already_saved: true,
+  })
+  await db.query('select connector_link_receipt($1,null)', [added.receipt_id])
+  assert.equal((await get(added.receipt_id)).transaction_id, null)
+  await db.query('select connector_link_receipt($1,$2)', [added.receipt_id, bank])
+  assert.equal((await get(added.receipt_id)).match_source, 'manual')
+
+  // The door closes behind each call, and setting the flag by hand does not open it.
+  for (const flag of ['', 'on']) {
+    await db.query("select set_config('tide.connector_receipt',$1,false)", [flag])
+    for (const [sql, args] of [
+      ['delete from receipts where id=$1', [added.receipt_id]],
+      ['insert into receipts(household_id,created_by,photo_count) values ($1,$2,1)', [two.id, u1]],
+      ['update transactions set notes=$1 where id=$2', ['hi', bank]],
+      ['delete from transactions where id=$1', [bank]],
+    ])
+      await assert.rejects(db.query(sql, args), /read-only|row-level security/, sql)
+  }
+  await db.query("select set_config('tide.connector_receipt','',false)")
+  await assert.rejects(db.query('select link_receipt($1,null)', [added.receipt_id]), /read-only/)
+  await db.query("select log_mcp_call('save_receipt','{}','ok',1,1)")
+
+  await as(u2, 'claude')
+  await assert.rejects(
+    db.query('select connector_link_receipt($1,null)', [added.receipt_id]),
+    /not found/
+  )
+  assert.equal((await add(read())).already_saved, false, "another household's receipt is not seen")
+})

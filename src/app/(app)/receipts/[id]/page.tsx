@@ -60,6 +60,11 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
+      {receipt.photo_count === 0 && (
+        <p className="text-body-sm text-muted-foreground">
+          Added from a chat, so there is no photo.
+        </p>
+      )}
       {receipt.photoUrls.length > 0 && (
         <section>
           <h2 className="border-b pb-1 font-display text-body-sm font-semibold">Photos</h2>

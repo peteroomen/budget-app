@@ -3,9 +3,10 @@ import { getCategoryDetail, getMerchantHistory } from './category'
 import { getDataCoverage } from './coverage-tool'
 import { getAccountActivity, getRecurringPayments, searchTransactions } from './activity'
 import { getFinancialOverview, getSpendingByCategory } from './overview'
+import { fileReceipt, getReceipts, saveReceipt } from './receipts'
 import type { ToolDef } from './types'
 
-/** Names must match the allowlist in log_mcp_call (migration 20261208000001). */
+/** Names must match the allowlist in log_mcp_call (migration 20270101000001). */
 export const TOOLS = [
   getDataCoverage,
   getFinancialOverview,
@@ -17,4 +18,7 @@ export const TOOLS = [
   getAccountActivity,
   getRecurringPayments,
   listCategories,
+  getReceipts,
+  saveReceipt,
+  fileReceipt,
 ] as unknown as ToolDef[]

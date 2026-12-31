@@ -100,9 +100,11 @@ export async function deleteReceipt(id: string): Promise<ActionResult> {
     .select('household_id, photo_count')
     .maybeSingle()
   if (error || !receipt) return { error: 'Unable to delete the receipt. Please retry.' }
-  const { error: photoError } = await s.supabase.storage
-    .from(RECEIPT_BUCKET)
-    .remove(photoPaths(receipt.household_id, id, receipt.photo_count))
+  const { error: photoError } = receipt.photo_count
+    ? await s.supabase.storage
+        .from(RECEIPT_BUCKET)
+        .remove(photoPaths(receipt.household_id, id, receipt.photo_count))
+    : { error: null }
   if (photoError) console.error('[receipts] photo delete:', photoError.message)
   refresh()
   return { error: null }
