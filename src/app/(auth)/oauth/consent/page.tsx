@@ -72,13 +72,13 @@ export default async function ConsentPage({
       {check.ok ? (
         <>
           <p>
-            <strong>{appName}</strong> wants to read{' '}
+            <strong>{appName}</strong> wants <strong>read-only</strong> access to{' '}
             {household?.name ? <strong>{household.name}</strong> : 'your household'}: transactions,
             notes, categories, budgets, balances, receipts and import coverage.
           </p>
           <p className="text-muted-foreground">
-            It can add receipts and file them against transactions. It cannot change anything else
-            in Tide. You can disconnect it in Claude at any time.
+            It cannot change anything in Tide unless you turn on &ldquo;Receipts from Claude&rdquo;
+            in Settings. You can disconnect it in Claude at any time.
           </p>
         </>
       ) : (
@@ -89,7 +89,7 @@ export default async function ConsentPage({
           <form action={approveConnector} className="flex-1">
             <input type="hidden" name="authorization_id" value={id} />
             <Button type="submit" className="w-full">
-              Allow
+              Allow read-only access
             </Button>
           </form>
         )}

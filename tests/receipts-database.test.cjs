@@ -338,14 +338,50 @@ test('the connector can add, file and undo a receipt, and do nothing else', asyn
   const add = (r) => row('select * from connector_add_receipt($1)', [r])
   await assert.rejects(add(read()), /Not a connector session/, 'the app has its own way in')
 
+  // A connection approved as read-only stays that way until the person turns receipts on.
+  await as(u1, 'claude')
+  const off = /not turned on/
+  await assert.rejects(add(read()), off)
+  await assert.rejects(db.query('select connector_link_receipt(gen_random_uuid(),null)'), off)
+  assert.equal((await row('select count(*)::int n from transactions')).n, 1, 'reading still works')
+  const allow = (client) =>
+    db.query('insert into connector_receipt_access(user_id,client_id) values ($1,$2)', [u1, client])
+  await assert.rejects(allow('claude'), /read-only/, 'an app cannot allow itself')
+  await as(u1)
+  await allow('another app')
+  await as(u1, 'claude')
+  await assert.rejects(add(read()), off, 'permission is for one app')
+  await as(u1)
+  await allow('claude')
+
   await as(u1, 'claude')
   const added = await add(read())
-  assert.equal(added.already_saved, false)
+  assert.equal(added.outcome, 'saved')
   assert.equal((await get(added.receipt_id)).transaction_id, bank, 'a clear match files itself')
   assert.deepEqual(await add(read({ store: 'TEST MARKET' })), {
     receipt_id: added.receipt_id,
-    already_saved: true,
+    outcome: 'already_saved',
   })
+
+  // The same shop, day and total with other things in the basket.
+  const fruit = read({
+    card_last4: '2222',
+    items: [{ raw_text: 'FRUIT', name: 'fruit', quantity: 1, amount_cents: 1234, kind: 'food' }],
+  })
+  assert.deepEqual(await add(fruit), {
+    receipt_id: added.receipt_id,
+    outcome: 'possible_duplicate',
+  })
+  assert.equal((await row('select count(*)::int n from receipts')).n, 1)
+  const second = await row('select * from connector_add_receipt($1,true)', [fruit])
+  assert.equal(second.outcome, 'saved')
+  assert.notEqual(second.receipt_id, added.receipt_id)
+  assert.equal((await get(second.receipt_id)).review_reason, null)
+  for (const [again, id] of [
+    [read(), added.receipt_id],
+    [fruit, second.receipt_id],
+  ])
+    assert.deepEqual(await add(again), { receipt_id: id, outcome: 'already_saved' })
   await db.query('select connector_link_receipt($1,null)', [added.receipt_id])
   assert.equal((await get(added.receipt_id)).transaction_id, null)
   await db.query('select connector_link_receipt($1,$2)', [added.receipt_id, bank])
@@ -372,10 +408,18 @@ test('the connector can add, file and undo a receipt, and do nothing else', asyn
   await db.query("select set_config('tide.connector_receipt','',false)")
   await db.query("select log_mcp_call('save_receipt','{}','ok',1,1)")
 
+  await as(u2)
+  await db.query("insert into connector_receipt_access(user_id,client_id) values ($1,'claude')", [
+    u2,
+  ])
   await as(u2, 'claude')
   await assert.rejects(
     db.query('select connector_link_receipt($1,null)', [added.receipt_id]),
     /not found/
   )
-  assert.equal((await add(read())).already_saved, false, "another household's receipt is not seen")
+  assert.equal((await add(read())).outcome, 'saved', "another household's receipt is not seen")
+  await as(u2)
+  await db.query('delete from connector_receipt_access')
+  await as(u2, 'claude')
+  await assert.rejects(add(read()), off, 'turning it off takes effect at once')
 })

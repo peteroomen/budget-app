@@ -124,8 +124,10 @@ const data = {
   async receipt(id) {
     return this.saved?.id === id ? this.saved : null
   },
-  async addReceipt(read) {
-    const alreadySaved = this.saved !== null
+  outcome: null,
+  async addReceipt(read, different) {
+    this.calls.push(['add', different])
+    const outcome = this.outcome ?? (this.saved ? 'already_saved' : 'saved')
     this.saved ??= {
       ...read,
       id: RECEIPT,
@@ -137,7 +139,7 @@ const data = {
       transaction: null,
       suggestions: [],
     }
-    return { id: RECEIPT, alreadySaved }
+    return { id: RECEIPT, outcome }
   },
   async linkReceipt(id, transactionId) {
     this.calls.push(['link', id, transactionId])
@@ -490,11 +492,18 @@ test('a receipt from chat must add up before it is saved, and never returns the 
   assert.equal(data.saved, null)
 
   const saved = await call('save_receipt', chatReceipt())
-  assert.equal(saved.already_saved, false)
+  assert.equal(saved.outcome, 'saved')
   assert.equal(saved.total_cents, 1000)
   assert.equal(saved.food_cents, 700)
   assert.equal(saved.household_cents, 300)
-  assert.equal((await call('save_receipt', chatReceipt())).already_saved, true)
+  assert.equal((await call('save_receipt', chatReceipt())).outcome, 'already_saved')
+  data.outcome = 'possible_duplicate'
+  const unclear = await call('save_receipt', chatReceipt())
+  assert.match(unclear.note, /^NOT saved.*Ask the person/s)
+  assert.deepEqual(data.calls.at(-1), ['add', false])
+  await call('save_receipt', chatReceipt({ different_purchase: true }))
+  assert.deepEqual(data.calls.at(-1), ['add', true])
+  data.outcome = null
   const read = await call('get_receipts', { receipt_id: RECEIPT })
   assert.equal(read.items.length, 2)
   assert.ok(!JSON.stringify([saved, read]).includes('1111'))
@@ -521,7 +530,13 @@ test('receipt tools remove the card from bank descriptions', async () => {
     possible_transactions.map((t) => t.merchant),
     ['Test Market N', 'DF TEST MARKET', 'Card purchase']
   )
+  assert.ok(!/1111|\*{4}/.test(JSON.stringify(possible_transactions)))
   data.saved.suggestions = []
+  data.saved.transaction = bank(null, 'Test Market N Card number: 4000 **** **** 1111')
+  const filed = await call('get_receipts', { receipt_id: RECEIPT })
+  assert.equal(filed.filed_against.merchant, 'Test Market N')
+  assert.ok(!/1111|\*{4}/.test(JSON.stringify(filed)))
+  data.saved.transaction = null
 })
 
 test('filing passes the choice through; undo is a null transaction', async () => {

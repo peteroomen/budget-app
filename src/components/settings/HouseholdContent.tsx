@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { HouseholdsPanel } from '@/components/settings/HouseholdsPanel'
 import { WeeklyEmailToggle } from '@/components/settings/WeeklyEmailToggle'
+import { ConnectorReceiptsToggle } from '@/components/settings/ConnectorReceiptsToggle'
 import { PushToggle } from '@/components/settings/PushToggle'
 import type { HouseholdMembership } from '@/types'
 
@@ -17,6 +18,8 @@ interface HouseholdContentProps {
   memberships: HouseholdMembership[]
   activeHouseholdId: string | null
   weeklyEmailOptIn: boolean
+  /** Null hides the setting: the connector is off for this person. */
+  connectorReceipts: boolean | null
   openCreateByDefault?: boolean
 }
 
@@ -30,6 +33,7 @@ export function HouseholdContent({
   memberships,
   activeHouseholdId,
   weeklyEmailOptIn,
+  connectorReceipts,
   openCreateByDefault = false,
 }: HouseholdContentProps) {
   const [value, setValue] = useState(centsToDollars(expectedMonthlyIncomeCents))
@@ -107,6 +111,7 @@ export function HouseholdContent({
 
       <WeeklyEmailToggle initialOptIn={weeklyEmailOptIn} />
       <PushToggle />
+      {connectorReceipts !== null && <ConnectorReceiptsToggle initialOn={connectorReceipts} />}
     </div>
   )
 }

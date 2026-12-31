@@ -5,7 +5,13 @@ import { median, monthsIn, type Period } from '@/lib/finance/months'
 
 export class ToolError extends Error {
   constructor(
-    public code: 'invalid_input' | 'invalid_range' | 'no_household' | 'unavailable' | 'not_found',
+    public code:
+      | 'invalid_input'
+      | 'invalid_range'
+      | 'no_household'
+      | 'unavailable'
+      | 'not_found'
+      | 'not_allowed',
     message: string,
     public extra?: Record<string, unknown>
   ) {

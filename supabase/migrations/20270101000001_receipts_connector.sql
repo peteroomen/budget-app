@@ -7,6 +7,26 @@ begin;
 alter table public.receipts drop constraint receipts_photo_count_check;
 alter table public.receipts add constraint receipts_photo_count_check check (photo_count between 0 and 8);
 
+-- Who has let which app add and file receipts. Existing connections were approved as read-only, so
+-- there are no rows until a person turns it on in Tide's settings. Connector tokens cannot write
+-- here (ADR 010), so an app cannot give itself permission.
+create table public.connector_receipt_access (
+ user_id uuid not null references auth.users(id) on delete cascade,
+ client_id text not null check (length(client_id) between 1 and 200),
+ created_at timestamptz not null default now(),
+ primary key (user_id, client_id)
+);
+alter table public.connector_receipt_access enable row level security;
+revoke all on public.connector_receipt_access from public, anon, authenticated;
+grant select, insert, delete on public.connector_receipt_access to authenticated;
+grant all on public.connector_receipt_access to service_role;
+create policy "Own connector receipt access" on public.connector_receipt_access for all to authenticated
+ using (user_id = auth.uid()) with check (user_id = auth.uid());
+create trigger oauth_read_only before insert or update or delete on public.connector_receipt_access
+ for each row execute function public.reject_oauth_client_write();
+create trigger oauth_read_only_truncate before truncate on public.connector_receipt_access
+ for each statement execute function public.reject_oauth_client_write();
+
 -- The key that opens the receipt tables to a connector, for the length of one call. Only the
 -- functions below can read it, so a client cannot open them by setting the flag itself, not even
 -- through the app's own receipt functions. New in every database, and never leaves it.
@@ -36,51 +56,78 @@ begin
 end $$;
 revoke all on function public.reject_oauth_receipt_write() from public, anon, authenticated;
 do $$ declare t text; begin
- foreach t in array array['receipts', 'receipt_items'] loop
+ foreach t in array array['receipts', 'receipt_items', 'receipt_reads'] loop
   execute format('drop trigger oauth_read_only on public.%I', t);
   execute format('create trigger oauth_read_only before insert or update or delete on public.%I for each row execute function public.reject_oauth_receipt_write()', t);
  end loop;
 end $$;
 
--- Adds a receipt that Claude read in a chat, then files whatever is clear. Sending the same
--- purchase again, or one already scanned in the app, returns the receipt that is there.
-create function public.connector_add_receipt(p_read jsonb)
-returns table(receipt_id uuid, already_saved boolean)
-language plpgsql security definer set search_path = '' as $$
-declare v_household uuid := public.get_my_household_id(); v_id uuid;
+create function public.require_connector_receipt_access() returns void
+language plpgsql stable security definer set search_path = '' as $$
 begin
- if auth.uid() is null or v_household is null or public.oauth_client_id() is null then
-  raise exception 'Not a connector session';
+ if auth.uid() is null or public.oauth_client_id() is null then raise exception 'Not a connector session'; end if;
+ if not exists (select 1 from public.connector_receipt_access where user_id = auth.uid()
+   and client_id = public.oauth_client_id()) then
+  raise exception 'Receipts are not turned on for this app' using errcode = '42501';
  end if;
+end $$;
+revoke all on function public.require_connector_receipt_access() from public, anon, authenticated;
+
+-- The printed lines and amounts, in any order, to tell a repeat from another basket.
+create function public.receipt_basket(p_items jsonb) returns text[]
+language sql immutable set search_path = '' as $$
+ select coalesce(array_agg(line order by line), '{}') from (
+  select public.receipt_store_key(i ->> 'raw_text') || ':' || (i ->> 'amount_cents') as line
+  from jsonb_array_elements(p_items) i) l
+$$;
+revoke all on function public.receipt_basket(jsonb) from public, anon, authenticated;
+
+-- Adds a receipt that Claude read in a chat, then files whatever is clear. The outcome is:
+--  saved               it is new
+--  already_saved       the same shop, day, total and lines are there, so this is a repeat
+--  possible_duplicate  the same shop, day and total with other lines. Nothing is saved. A person
+--                      has to say whether it is another purchase (p_different).
+create function public.connector_add_receipt(p_read jsonb, p_different boolean default false)
+returns table(receipt_id uuid, outcome text)
+language plpgsql security definer set search_path = '' as $$
+declare v_household uuid := public.get_my_household_id(); v_id uuid; v_same boolean;
+begin
+ perform public.require_connector_receipt_access();
+ if v_household is null then raise exception 'No active household'; end if;
  if (p_read ->> 'store') is null or (p_read ->> 'purchased_on') is null or (p_read ->> 'total_cents') is null then
   raise exception 'Store, date and total are needed';
  end if;
  perform pg_advisory_xact_lock(hashtextextended('receipts:' || v_household::text, 0));
- select r.id into v_id from public.receipts r where r.household_id = v_household and r.status = 'ready'
+ select r.id, b.same into v_id, v_same from public.receipts r
+ cross join lateral (select public.receipt_basket(p_read -> 'items') = public.receipt_basket(coalesce(
+   (select jsonb_agg(jsonb_build_object('raw_text', i.raw_text, 'amount_cents', i.amount_cents))
+    from public.receipt_items i where i.receipt_id = r.id), '[]')) as same) b
+ where r.household_id = v_household and r.status = 'ready'
   and r.total_cents = (p_read ->> 'total_cents')::integer and r.purchased_on = (p_read ->> 'purchased_on')::date
   and left(public.receipt_store_key(r.store), 4) = left(public.receipt_store_key(p_read ->> 'store'), 4)
-  order by r.created_at limit 1;
- if found then return query select v_id, true; return; end if;
- if (select count(*) from public.receipts r where r.household_id = v_household
-   and r.created_at > now() - interval '1 day') >= 40 then
-  raise exception 'Too many receipts today';
+  order by b.same desc, r.created_at limit 1;
+ if v_same then return query select v_id, 'already_saved'; return; end if;
+ if v_id is not null and not coalesce(p_different, false) then
+  return query select v_id, 'possible_duplicate'; return;
  end if;
  perform set_config('tide.connector_receipt', (select key::text from connector_private.receipt_key), true);
  insert into public.receipts(household_id, created_by, photo_count)
  values (v_household, auth.uid(), 0) returning id into v_id;
  perform public.save_receipt_read(v_id, p_read);
+ -- A person has said that this is another purchase.
+ update public.receipts set review_reason = null where id = v_id and review_reason = 'duplicate';
  perform public.match_receipts();
  perform set_config('tide.connector_receipt', '', true);
- return query select v_id, false;
+ return query select v_id, 'saved';
 end $$;
-revoke all on function public.connector_add_receipt(jsonb) from public, anon;
-grant execute on function public.connector_add_receipt(jsonb) to authenticated;
+revoke all on function public.connector_add_receipt(jsonb, boolean) from public, anon;
+grant execute on function public.connector_add_receipt(jsonb, boolean) to authenticated;
 
 -- Files a receipt against a transaction, or undoes that with a null transaction.
 create function public.connector_link_receipt(p_receipt uuid, p_transaction uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
- if public.oauth_client_id() is null then raise exception 'Not a connector session'; end if;
+ perform public.require_connector_receipt_access();
  perform set_config('tide.connector_receipt', (select key::text from connector_private.receipt_key), true);
  perform public.link_receipt(p_receipt, p_transaction);
  perform set_config('tide.connector_receipt', '', true);

@@ -21,9 +21,14 @@ that any write feature needs a deliberate, narrow exception.
   receipt functions such as `confirm_receipt`.
 - **No photo.** The chat reads the receipt and sends text. Connector tokens still have no access to
   the photo bucket.
+- **Off until a person turns it on.** Connections were approved as read-only, so they stay that way.
+  "Receipts from Claude" in Tide's settings adds a row to `connector_receipt_access` for that person
+  and app. Both functions check it on every call, and a connector cannot write to it.
 - **The same checks as a scan.** The items must add up to the total. The tool refuses a difference
   until Claude has read the photos again and says so.
-- **Safe to repeat.** Sending the same purchase again returns the receipt that is already saved.
+- **Safe to repeat, without merging two shops.** The same shop, day, total and printed lines is a
+  repeat, and returns the saved receipt. The same shop, day and total with other lines is not saved
+  until the person says that it is another purchase. Two identical baskets need the app.
 - **Limits.** Adding counts towards the 40 receipts a day. The connector cannot delete a receipt or
   change its details.
 - **Card numbers stay out of the receipt tools.** They are also removed from bank descriptions there.
@@ -34,6 +39,5 @@ that any write feature needs a deliberate, narrow exception.
 - A prompt injection could at worst add a false receipt or move a receipt to another transaction.
   Neither changes an amount, a category or a total, and both can be undone in the app.
 - In Claude, leave `save_receipt` and `file_receipt` on "ask first". The others can stay on
-  "always allow".
-- The consent page now says that the app can add and file receipts. A connection approved before
-  this change gets the new tools without a new approval, because access is per client.
+  "always allow". That is a second check, not the permission itself.
+- The consent page still describes read-only access, because that is what approving it gives.

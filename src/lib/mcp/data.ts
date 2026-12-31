@@ -15,6 +15,8 @@ export interface ImportRecord {
   imported_count: number
 }
 
+export type AddOutcome = 'saved' | 'already_saved' | 'possible_duplicate'
+
 /** Everything the tools read, and the two receipt changes. Injected so tools are tested without a database. */
 export interface McpData {
   snapshot(from: string, to: string): Promise<FinancialSnapshot>
@@ -28,9 +30,19 @@ export interface McpData {
   focusGoals(): Promise<FocusGoal[]>
   receipts(limit: number): Promise<ReceiptSummary[]>
   receipt(id: string): Promise<LoadedReceipt | null>
-  addReceipt(read: ReceiptRead): Promise<{ id: string; alreadySaved: boolean }>
+  /** `different` means a person said it is not the similar receipt that is already saved. */
+  addReceipt(read: ReceiptRead, different: boolean): Promise<{ id: string; outcome: AddOutcome }>
   /** A null transaction undoes the match. */
   linkReceipt(id: string, transactionId: string | null): Promise<void>
+}
+
+/** Receipts are off for every app until a person turns them on (ADR 013). */
+function checkReceiptAccess(error: { message: string } | null) {
+  if (error?.message.includes('Receipts are not turned on'))
+    throw new ToolError(
+      'not_allowed',
+      'Saving receipts from Claude is off. The person can turn it on in Tide: Settings, Household, "Receipts from Claude".'
+    )
 }
 
 function unavailable(): never {
@@ -111,20 +123,22 @@ export function supabaseData(db: SupabaseClient): McpData {
     },
     receipts: (limit) => loadReceipts(db, limit).catch(unavailable),
     receipt: (id) => loadReceipt(db, id).catch(unavailable),
-    async addReceipt(read) {
+    async addReceipt(read, different) {
       const { data, error } = await db
-        .rpc('connector_add_receipt', { p_read: read })
-        .single<{ receipt_id: string; already_saved: boolean }>()
+        .rpc('connector_add_receipt', { p_read: read, p_different: different })
+        .single<{ receipt_id: string; outcome: AddOutcome }>()
+      checkReceiptAccess(error)
       if (error?.message.includes('Too many receipts'))
         throw new ToolError('invalid_input', 'Tide takes 40 receipts a day. Try again tomorrow.')
       if (error || !data) unavailable()
-      return { id: data.receipt_id, alreadySaved: data.already_saved }
+      return { id: data.receipt_id, outcome: data.outcome }
     },
     async linkReceipt(id, transactionId) {
       const { error } = await db.rpc('connector_link_receipt', {
         p_receipt: id,
         p_transaction: transactionId,
       })
+      checkReceiptAccess(error)
       const known = error?.message.match(
         /(Receipt|Transaction) not found|That transaction already has a receipt/
       )

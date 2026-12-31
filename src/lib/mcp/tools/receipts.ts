@@ -95,6 +95,14 @@ const item = z.object({
   unsure: z.boolean().optional().describe('Any part was hard to read'),
 })
 
+const OUTCOME_NOTE = {
+  saved: 'Saved.',
+  already_saved:
+    'Nothing new was saved: this receipt was already in Tide. If the person really bought exactly the same things twice, they can scan the second one in the Tide app.',
+  possible_duplicate:
+    'NOT saved. Tide already has the receipt below, with the same shop, day and total but other lines. Ask the person whether this is another purchase. If it is, send it again with different_purchase.',
+}
+
 export const saveReceipt = defineTool({
   name: 'save_receipt',
   title: 'Save a receipt',
@@ -118,8 +126,12 @@ export const saveReceipt = defineTool({
       .boolean()
       .optional()
       .describe('Only after re-reading the photos, when the items still do not add up'),
+    different_purchase: z
+      .boolean()
+      .optional()
+      .describe('Only after the person says it is not the similar receipt that Tide already has'),
   },
-  async run({ accept_difference, ...input }, { data, today }) {
+  async run({ accept_difference, different_purchase, ...input }, { data, today }) {
     const read = parseReceiptRead(input, today)
     if (!read || read.review_reason === 'missing')
       throw new ToolError('invalid_input', 'Check the store, date (not in the future) and total')
@@ -132,13 +144,13 @@ export const saveReceipt = defineTool({
         { difference_cents: items - total }
       )
     }
-    const { id, alreadySaved } = await data.addReceipt(read)
+    const { id, outcome } = await data.addReceipt(read, different_purchase === true)
     const receipt = await data.receipt(id)
     if (!receipt) throw new ToolError('unavailable', 'Tide saved the receipt but cannot show it')
     return {
-      result: { already_saved: alreadySaved, ...detail(receipt) },
+      result: { outcome, note: OUTCOME_NOTE[outcome], ...detail(receipt) },
       rows: read.items.length,
-      logParams: { already_saved: alreadySaved },
+      logParams: { outcome },
     }
   },
 })
