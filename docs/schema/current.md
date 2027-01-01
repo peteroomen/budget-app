@@ -2,8 +2,8 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20261209000001_focus_goals.sql` (production status of each migration: check deploy history)
-**Last updated:** 2026-12-09
+**Migrations:** up to `20270101000000_receipts.sql` (production status of each migration: check deploy history)
+**Last updated:** 2027-01-01
 
 ---
 
@@ -311,3 +311,33 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
   in one transaction. A goal that has not started yet is updated in place. Execute granted
   to authenticated.
 - `oauth_read_only` and `oauth_read_only_truncate` triggers (ADR 010).
+
+## Receipts
+
+`20270101000000_receipts.sql`. See ADR 012. Forkcast reads both tables with the same user's session.
+
+- `receipts`: UUID id; `household_id` FK; nullable `created_by`; `status` `reading` | `ready` |
+  `failed`; `photo_count`; `store`; `purchased_on`; `total_cents` (positive, the amount charged);
+  `card_last4`; `review_reason` `missing` | `total` | `duplicate`; `transaction_id` FK (unique, set
+  null on delete); `match_source` `auto` | `manual`; `matched_at`; `rejected_transaction_ids`;
+  `reads` and `read_started_at` (the current reading); timestamps. RLS: active household. Clients
+  insert a new row and delete. All other changes go through the functions below.
+- `receipt_items`: `receipt_id` FK (cascade); `position`; `raw_text` as printed; plain `name`;
+  `quantity`; `size_amount` and `size_unit` (`g`, `ml`, `count`) of one; `amount_cents` for the
+  line (negative for a special); `kind` `food` | `household` | `other` | `discount`; `unsure`.
+- `start_receipt_read(uuid)` and `fail_receipt_read(uuid, smallint)`: start another reading of a
+  failed or stuck receipt (five at most), and mark one reading failed without undoing a later one.
+- `save_receipt_read(uuid, jsonb)`: replaces the reading of a receipt in `reading`, and flags a
+  second scan of the same purchase as `duplicate`.
+- `receipt_reads`: one row per reading started in the last day, for the limit of 40 per household.
+  Internal: no client access. A new receipt and `start_receipt_read` each take one through
+  `reserve_receipt_read(uuid)`.
+- `confirm_receipt(uuid, text, date, integer)`: a person's corrected store, date and total. Works
+  out an automatic match again if they changed.
+- `match_receipts(uuid)`: files clear matches and returns how many. A signed-in caller always
+  works on their active household. The service role names one.
+- `receipt_suggestions(uuid)`: transactions a person could choose for one receipt.
+- `receipts_with_suggestions()`: receipts that have any.
+- `link_receipt(uuid, uuid)`: files by hand, or undoes with a null transaction.
+- Private storage bucket `receipts`, path `{household_id}/{receipt_id}/{n}.jpg`. Household members
+  only, and never connector tokens.
