@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { parseReceiptRead } = require('../src/lib/receipts/parse.ts')
 const { photoType, photosFromForm } = require('../src/lib/receipts/photos.ts')
+const { RECEIPT_SCHEMA } = require('../src/lib/receipts/read.ts')
 const { scanReceipt, rereadReceipt } = require('../src/lib/receipts/scan.ts')
 
 const today = '2027-01-02'
@@ -245,4 +246,16 @@ test('a receipt says what it is waiting for', () => {
   assert.equal(state({ status: 'reading' }), 'failed', 'a reading that never finished')
   assert.equal(state({ status: 'reading', read_started_at: '2027-01-04T23:59:00Z' }), 'reading')
   assert.equal(state({ has_suggestions: true }), 'check')
+})
+
+test('no enum in the reading schema has a list of types, which the Claude API refuses', () => {
+  const enums = []
+  const walk = (node) => {
+    if (typeof node !== 'object' || node === null) return
+    if (Array.isArray(node.enum)) enums.push(node)
+    Object.values(node).forEach(walk)
+  }
+  walk(RECEIPT_SCHEMA)
+  assert.equal(enums.length, 2)
+  for (const node of enums) assert.equal(node.type, 'string')
 })
