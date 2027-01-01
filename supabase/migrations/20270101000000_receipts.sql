@@ -153,6 +153,9 @@ declare
  v_date date := (p_read ->> 'purchased_on')::date;
  v_total integer := (p_read ->> 'total_cents')::integer;
 begin
+ -- One at a time per household, so two phones scanning the same receipt at once cannot both miss
+ -- the other. Taken before the row lock, in the same order as the matcher.
+ perform pg_advisory_xact_lock(hashtextextended('receipts:' || public.get_my_household_id()::text, 0));
  select * into v from public.receipts where id = p_receipt
   and household_id = public.get_my_household_id() for update;
  if not found then raise exception 'Receipt not found'; end if;
