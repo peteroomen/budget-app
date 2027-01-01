@@ -2,7 +2,7 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20270101000000_receipts.sql` (production status of each migration: check deploy history)
+**Migrations:** up to `20270101000001_receipts_connector.sql` (production status of each migration: check deploy history)
 **Last updated:** 2027-01-01
 
 ---
@@ -339,5 +339,12 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
 - `receipt_suggestions(uuid)`: transactions a person could choose for one receipt.
 - `receipts_with_suggestions()`: receipts that have any.
 - `link_receipt(uuid, uuid)`: files by hand, or undoes with a null transaction.
+- `connector_receipt_access`: `(user_id, client_id)`, the people and apps that may use the two
+  functions below. RLS: own rows. Off by default.
+- `connector_add_receipt(jsonb, boolean)` and `connector_link_receipt(uuid, uuid)`
+  (`20270101000001_receipts_connector.sql`, ADR 013): the only writes a connector token can make
+  apart from its call log. `receipts` and `receipt_items` use `reject_oauth_receipt_write()` for
+  their `oauth_read_only` trigger, which lets these two through. They hold the key in
+  `connector_private.receipt_key`, which no client can read. `photo_count` is 0 for these.
 - Private storage bucket `receipts`, path `{household_id}/{receipt_id}/{n}.jpg`. Household members
   only, and never connector tokens.

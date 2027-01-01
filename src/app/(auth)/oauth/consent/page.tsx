@@ -74,10 +74,11 @@ export default async function ConsentPage({
           <p>
             <strong>{appName}</strong> wants <strong>read-only</strong> access to{' '}
             {household?.name ? <strong>{household.name}</strong> : 'your household'}: transactions,
-            notes, categories, budgets, balances and import coverage.
+            notes, categories, budgets, balances, receipts and import coverage.
           </p>
           <p className="text-muted-foreground">
-            It cannot change anything in Tide. You can disconnect it in Claude at any time.
+            It cannot change anything in Tide unless you turn on &ldquo;Receipts from Claude&rdquo;
+            in Settings. You can disconnect it in Claude at any time.
           </p>
         </>
       ) : (

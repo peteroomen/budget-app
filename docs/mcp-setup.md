@@ -1,7 +1,8 @@
 # Claude connector: setup and activation
 
-A read-only remote MCP server lets Claude (claude.ai web and mobile) answer questions about the
-household's finances. Plan: `docs/mcp-connector-plan.md`. Security model: ADR 010.
+A remote MCP server lets Claude (claude.ai web and mobile) answer questions about the
+household's finances. Plan: `docs/mcp-connector-plan.md`. Security model: ADR 010. It is
+read-only, unless a person turns on receipts in Tide's settings (ADR 013).
 
 The connector is **off** until `MCP_ALLOWED_CLIENT_IDS` and `MCP_ALLOWED_USER_IDS` are both set.
 With either missing, the consent page refuses, the resource metadata returns 404 and the MCP
@@ -19,7 +20,7 @@ endpoint rejects every token.
   - checks the client ID, Claude's callback URL, your user ID and an active household;
   - shows a read-only consent screen.
 - **Tokens:** a normal Supabase access token plus a `client_id` claim. The database refuses
-  every write from such a token (ADR 010). The MCP route uses it with the anon key, so RLS
+  every write from such a token, except through the two receipt functions (ADR 010 and 013). The MCP route uses it with the anon key, so RLS
   scopes every read to your active household.
 
 ## Activation steps (all performed by Peter)
@@ -56,7 +57,8 @@ endpoint rejects every token.
    - These settings can't be edited later; remove the connector and add it again to change
      them.
 7. **Connect:** approve on the Tide consent page. Then on the connector's page, set each Tide
-   tool to **Always allow**.
+   tool to **Always allow**, except `save_receipt` and `file_receipt`, which should ask first.
+   To let Claude save receipts, also turn on **Receipts from Claude** in Tide → Settings.
 8. **Rate limit:** Vercel → Firewall → add a rate-limit rule for path prefix `/api/mcp`,
    for example 60 requests per minute per IP, returning 429. The code already caps
    ranges, rows (≤200 per search page) and request size, with `maxDuration` 30 s.
