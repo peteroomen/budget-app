@@ -311,7 +311,17 @@ export async function commitImport(draftId: string): Promise<CommitResult> {
         error:
           'Unable to confirm import. Retry this preview; if it has expired, analyse the file again.',
       }
-    for (const path of ['/transactions', '/import', '/dashboard', '/budgets', '/summary', '/chat'])
+    const { error: matchError } = await supabase.rpc('match_receipts')
+    if (matchError) console.error('[receipts] match:', matchError.message)
+    for (const path of [
+      '/receipts',
+      '/transactions',
+      '/import',
+      '/dashboard',
+      '/budgets',
+      '/summary',
+      '/chat',
+    ])
       revalidatePath(path)
     try {
       const {
