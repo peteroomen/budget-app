@@ -90,7 +90,11 @@ const item = z.object({
   quantity: z.number().positive().max(1000).describe('"2 @ $4.49" is 2. Sold by weight is 1.'),
   size_amount: z.number().positive().nullable().describe('Size of ONE: 813 for 0.813 kg, or null'),
   size_unit: z.enum(['g', 'ml', 'count']).nullable(),
-  amount: z.number().describe('Line total in dollars. A special or discount is negative.'),
+  amount: z
+    .number()
+    .describe(
+      'Line total in dollars as printed, even if GST is added at the end. A special or discount is negative.'
+    ),
   kind: z.enum(['food', 'household', 'other', 'discount']),
   unsure: z.boolean().optional().describe('Any part was hard to read'),
 })

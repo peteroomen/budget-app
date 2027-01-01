@@ -54,6 +54,35 @@ test('a missed, repeated or misread line is flagged', () => {
   assert.equal(broken.items.length, 3)
 })
 
+test('prices printed without GST add up once GST is in each line', () => {
+  const invoice = (purchase_total, amounts) =>
+    parseReceiptRead(
+      reading({
+        purchase_total,
+        card_charged: purchase_total,
+        items: amounts.map((a, i) => line(`PART ${i}`, a)),
+      }),
+      today
+    )
+  const r = invoice(26.63, [8.69, 8.69, 5.78])
+  assert.equal(r.review_reason, null)
+  assert.deepEqual(
+    r.items.map((i) => i.amount_cents),
+    [999, 999, 665]
+  )
+  const discounted = invoice(103.5, [33.33, 33.33, 33.34, -10])
+  assert.equal(discounted.review_reason, null)
+  assert.equal(
+    discounted.items.reduce((sum, i) => sum + i.amount_cents, 0),
+    10350
+  )
+
+  const wrong = invoice(27.63, [8.69, 8.69, 5.78])
+  assert.equal(wrong.review_reason, 'total')
+  assert.equal(wrong.items[0].amount_cents, 869, 'prices stay as printed')
+  assert.equal(invoice(26.63, [8.69, 8.69, 5.78, NaN]).review_reason, 'total')
+})
+
 test('a part payment matches the bank on the card amount', () => {
   const r = parseReceiptRead(reading({ card_charged: 5 }), today)
   assert.equal(r.total_cents, 500)
