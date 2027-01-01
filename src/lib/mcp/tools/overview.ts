@@ -34,7 +34,7 @@ export const getFinancialOverview = defineTool({
       const s = d.summary
       return {
         month,
-        status: monthStatus(month).status,
+        status: monthStatus(month, new Date(`${today}T00:00:00Z`)).status,
         transaction_count: txs.length,
         income_cents: s.income_cents,
         received_income_cents: s.received_income_cents,
