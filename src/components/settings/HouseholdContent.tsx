@@ -11,6 +11,7 @@ import { HouseholdsPanel } from '@/components/settings/HouseholdsPanel'
 import { WeeklyEmailToggle } from '@/components/settings/WeeklyEmailToggle'
 import { ConnectorReceiptsToggle } from '@/components/settings/ConnectorReceiptsToggle'
 import { PushToggle } from '@/components/settings/PushToggle'
+import type { ReceiptAccess } from '@/lib/mcp/receipt-access'
 import type { HouseholdMembership } from '@/types'
 
 interface HouseholdContentProps {
@@ -19,7 +20,7 @@ interface HouseholdContentProps {
   activeHouseholdId: string | null
   weeklyEmailOptIn: boolean
   /** Null hides the setting: the connector is off for this person. */
-  connectorReceipts: boolean | null
+  connectorReceipts: ReceiptAccess | null
   openCreateByDefault?: boolean
 }
 
@@ -111,7 +112,7 @@ export function HouseholdContent({
 
       <WeeklyEmailToggle initialOptIn={weeklyEmailOptIn} />
       <PushToggle />
-      {connectorReceipts !== null && <ConnectorReceiptsToggle initialOn={connectorReceipts} />}
+      {connectorReceipts !== null && <ConnectorReceiptsToggle initial={connectorReceipts} />}
     </div>
   )
 }

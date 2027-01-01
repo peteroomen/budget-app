@@ -678,3 +678,12 @@ test('category detail: a lumpy goal reports big shops vs top-ups and leaves big 
     focusRows = []
   }
 })
+
+test('a permission that still works never shows as off', () => {
+  const { receiptAccess } = require('../src/lib/mcp/receipt-access.ts')
+  assert.equal(receiptAccess([], ['a']), 'off')
+  assert.equal(receiptAccess(['a'], ['a']), 'on')
+  assert.equal(receiptAccess(['a'], ['a', 'b']), 'some', 'b was added to the setup later')
+  assert.equal(receiptAccess(['a'], ['b']), 'some', 'a was removed from the setup')
+  assert.equal(receiptAccess(['a', 'b'], ['a', 'b']), 'on')
+})
