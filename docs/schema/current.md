@@ -2,7 +2,7 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20270101000001_receipts_connector.sql` (production status of each migration: check deploy history)
+**Migrations:** up to `20270102000000_connector_budget_caps.sql` (production status of each migration: check deploy history)
 **Last updated:** 2027-01-01
 
 ---
@@ -269,10 +269,17 @@ No push is sent by this migration alone. See `docs/push-setup.md` for activation
   `duration_ms`; `created_at`. RLS: household members read; no client write grants.
 - `log_mcp_call(text, jsonb, text, integer, integer)`: security definer, connector sessions only.
   It derives the user, household and client from the token, checks the tool name against the
-  ten tool names, caps `params` at 2 kB, and deletes that household's rows older than 180 days.
+  tool names, caps `params` at 2 kB, and deletes that household's rows older than 180 days.
 - `archived_budget_caps(text)`: stable security definer. Returns `(category_id, amount_cents)`
   from `archive.budgets_monthly` for the active household and a `YYYY-MM` month. `archive`
   stays unexposed.
+- `connector_set_budget_cap(uuid, integer, integer)` (`20270102000000_connector_budget_caps.sql`,
+  ADR 014): sets one expense cap if it still has the expected value (null for no cap). `budgets` and
+  `connector_budget_changes` use `reject_oauth_budget_write()` for their `oauth_read_only` trigger,
+  which lets only this function through.
+- `connector_budget_access`: `(user_id, client_id)`, who may use it. RLS: own rows. Off by default.
+- `connector_budget_changes`: one row per cap an app changed (`category_id`, nullable `old_cents`,
+  `new_cents`, `user_id`, `client_id`). RLS: household members read. Nobody but the function writes.
 
 ## Focus goals
 

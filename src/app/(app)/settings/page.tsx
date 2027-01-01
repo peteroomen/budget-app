@@ -6,7 +6,7 @@ import { getBalanceOverview } from '@/lib/queries/balances'
 import { nzDate } from '@/lib/utils/month'
 import { getCategories } from '@/lib/queries/categories'
 import { getHouseholdSettings } from '@/lib/queries/household'
-import { getConnectorReceiptAccess } from '@/lib/queries/connector'
+import { getConnectorAccess, getConnectorCapChanges } from '@/lib/queries/connector'
 import { getWeeklyEmailOptIn } from '@/lib/queries/email-prefs'
 import { getCurrentUserContext } from '@/lib/queries/profile'
 import { SettingsTabs } from '@/components/settings/SettingsTabs'
@@ -38,19 +38,30 @@ export default async function SettingsPage({
 
   const isAdmin = user?.app_metadata?.role === 'admin'
 
-  const [accounts, balances, categories, household, ctx, weeklyEmailOptIn, connectorReceipts] =
-    await Promise.all([
-      getAccounts(),
-      getBalanceOverview().catch((error: unknown) => {
-        console.error('[balances] overview:', error instanceof Error ? error.message : error)
-        return null
-      }),
-      getCategories(),
-      getHouseholdSettings(),
-      getCurrentUserContext(),
-      getWeeklyEmailOptIn(),
-      getConnectorReceiptAccess(user?.id),
-    ])
+  const [
+    accounts,
+    balances,
+    categories,
+    household,
+    ctx,
+    weeklyEmailOptIn,
+    connectorReceipts,
+    connectorBudgets,
+    connectorCapChanges,
+  ] = await Promise.all([
+    getAccounts(),
+    getBalanceOverview().catch((error: unknown) => {
+      console.error('[balances] overview:', error instanceof Error ? error.message : error)
+      return null
+    }),
+    getCategories(),
+    getHouseholdSettings(),
+    getCurrentUserContext(),
+    getWeeklyEmailOptIn(),
+    getConnectorAccess('receipts', user?.id),
+    getConnectorAccess('budgets', user?.id),
+    getConnectorCapChanges(),
+  ])
 
   return (
     <div className="space-y-6">
@@ -71,6 +82,8 @@ export default async function SettingsPage({
             activeHouseholdId={ctx?.activeHouseholdId ?? null}
             weeklyEmailOptIn={weeklyEmailOptIn}
             connectorReceipts={connectorReceipts}
+            connectorBudgets={connectorBudgets}
+            connectorCapChanges={connectorCapChanges}
             openCreateByDefault={openCreate}
           />
         }

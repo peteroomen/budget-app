@@ -17,7 +17,7 @@ export interface ImportRecord {
 
 export type AddOutcome = 'saved' | 'already_saved' | 'possible_duplicate'
 
-/** Everything the tools read, and the two receipt changes. Injected so tools are tested without a database. */
+/** Everything the tools read, and the few changes an app can make. Injected so tools are tested without a database. */
 export interface McpData {
   snapshot(from: string, to: string): Promise<FinancialSnapshot>
   accounts(): Promise<Account[]>
@@ -34,6 +34,8 @@ export interface McpData {
   addReceipt(read: ReceiptRead, different: boolean): Promise<{ id: string; outcome: AddOutcome }>
   /** A null transaction undoes the match. */
   linkReceipt(id: string, transactionId: string | null): Promise<void>
+  /** Refused if the cap is no longer `expected` (null for no cap). */
+  setBudgetCap(categoryId: string, cents: number, expected: number | null): Promise<void>
 }
 
 /** Receipts are off for every app until a person turns them on (ADR 013). */
@@ -51,7 +53,7 @@ function unavailable(): never {
 
 /**
  * Access as the token's user. RLS scopes every query to the active household, and the database
- * refuses every write except the two connector receipt functions (ADR 010 and 013).
+ * refuses every write except the connector receipt and budget cap functions (ADR 010, 013 and 014).
  */
 export function supabaseData(db: SupabaseClient): McpData {
   let firstDate: Promise<string | null> | null = null
@@ -143,6 +145,21 @@ export function supabaseData(db: SupabaseClient): McpData {
         /(Receipt|Transaction) not found|That transaction already has a receipt/
       )
       if (known) throw new ToolError('not_found', known[0])
+      if (error) unavailable()
+    },
+    async setBudgetCap(categoryId, cents, expected) {
+      const { error } = await db.rpc('connector_set_budget_cap', {
+        p_category: categoryId,
+        p_cents: cents,
+        p_expected: expected,
+      })
+      if (error?.message.includes('Budget caps are not turned on'))
+        throw new ToolError(
+          'not_allowed',
+          'Setting budget caps from Claude is off. The person can turn it on in Tide: Settings, Household, "Budget caps from Claude".'
+        )
+      if (error?.message.includes('The cap has changed'))
+        throw new ToolError('invalid_input', 'Not changed: the cap changed a moment ago. Check it.')
       if (error) unavailable()
     },
     async archivedCaps(month) {

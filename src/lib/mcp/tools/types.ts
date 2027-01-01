@@ -20,8 +20,10 @@ export interface ToolDef<Shape extends z.ZodRawShape = z.ZodRawShape> {
   title: string
   description: string
   inputSchema: Shape
-  /** Changes something in Tide (receipts only, ADR 013). Everything else is read-only. */
+  /** Changes something in Tide (ADR 013 and 014). Everything else is read-only. */
   writes?: true
+  /** Replaces a value, rather than only adding one. */
+  overwrites?: true
   run(args: z.infer<z.ZodObject<Shape>>, ctx: ToolContext): Promise<ToolOutput>
 }
 
