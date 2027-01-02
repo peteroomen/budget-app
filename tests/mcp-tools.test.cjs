@@ -147,7 +147,36 @@ const data = {
   async setBudgetCap(...args) {
     this.calls.push(['cap', ...args])
   },
+  async shopRules() {
+    return new Map([['MYSTERY DEBIT', 'c-subs']])
+  },
+  async setCategories(changes) {
+    this.calls.push(['categories', changes])
+    return {
+      transactions: changes.map((c) => ({
+        transaction_id: c.transaction_id,
+        shop: 'KMART',
+        old_category_id: c.expected_category_id,
+        new_category_id: c.category_id,
+      })),
+      rules: [{ shop: 'KMART', old_category_id: null, new_category_id: changes[0].category_id }],
+    }
+  },
+  async setNote(...args) {
+    this.calls.push(['note', ...args])
+  },
+  async correctReceipt(...args) {
+    this.calls.push(['correct', ...args])
+  },
 }
+const WRITERS = [
+  'save_receipt',
+  'file_receipt',
+  'set_budget_cap',
+  'set_transaction_categories',
+  'set_transaction_note',
+  'correct_receipt',
+]
 const RECEIPT = '33333333-3333-4333-8333-333333333333'
 const logs = []
 const log = async (...args) => {
@@ -159,15 +188,15 @@ const call = async (name, args = {}) => {
   return { ...JSON.parse(res.content[0].text), isError: res.isError === true }
 }
 
-test('tool names match the audit-log allowlist, and only the receipt and cap tools write', () => {
+test('tool names match the audit-log allowlist, and only the known tools write', () => {
   const migration = readFileSync(
-    'supabase/migrations/20270102000000_connector_budget_caps.sql',
+    'supabase/migrations/20270104000000_connector_corrections.sql',
     'utf8'
   )
-  assert.equal(TOOLS.length, 14)
+  assert.equal(TOOLS.length, 17)
   assert.deepEqual(
     TOOLS.filter((t) => t.writes).map((t) => t.name),
-    ['save_receipt', 'file_receipt', 'set_budget_cap']
+    WRITERS
   )
   for (const t of TOOLS) assert.ok(migration.includes(`'${t.name}'`), t.name)
 })
@@ -381,13 +410,10 @@ test('MCP protocol: initialize, list read-only tools, call a tool (stateless JSO
   })
   assert.match(init.result.instructions, /read-only/)
   const list = await rpc({ method: 'tools/list' })
-  assert.equal(list.result.tools.length, 14)
+  assert.equal(list.result.tools.length, 17)
   for (const t of list.result.tools) {
-    assert.equal(
-      t.annotations.readOnlyHint,
-      !['save_receipt', 'file_receipt', 'set_budget_cap'].includes(t.name)
-    )
-    assert.equal(t.annotations.destructiveHint, t.name === 'set_budget_cap')
+    assert.equal(t.annotations.readOnlyHint, !WRITERS.includes(t.name))
+    assert.equal(t.annotations.destructiveHint, WRITERS.slice(2).includes(t.name))
   }
   const detail = list.result.tools.find((t) => t.name === 'get_category_detail')
   assert.deepEqual(detail.inputSchema.required, ['category'])
@@ -447,6 +473,9 @@ test('static guard: connector code writes only through the connector functions',
     'connector_add_receipt',
     'connector_link_receipt',
     'connector_set_budget_cap',
+    'connector_set_categories',
+    'connector_set_note',
+    'connector_correct_receipt',
   ])
   for (const file of files) {
     const src = readFileSync(file, 'utf8')
@@ -729,4 +758,90 @@ test('a cap is set only from its current value, on an expense category', async (
   assert.match(done.focus_goal_note, /\$800\.00/)
   assert.deepEqual(other.calls, [['cap', id, 15000, 5000]])
   assert.deepEqual(logs.at(-1)[1], {}, 'no figures in the log')
+})
+
+test('categories and notes: names in the answer, nothing private in the log', async () => {
+  const found = await call('search_transactions', { query: 'mystery debit', month: '2026-11' })
+  assert.deepEqual(
+    found.transactions.map((t) => [t.category_id, t.category, t.remembered_category]),
+    [[null, null, 'Subscriptions']]
+  )
+
+  data.calls.length = 0
+  const change = {
+    transaction_id: RECEIPT,
+    category_id: 'c-dine',
+    expected_category_id: 'c-groc',
+    remember: true,
+  }
+  const unknown = await call('set_transaction_categories', {
+    changes: [change, { ...change, category_id: 'missing' }],
+  })
+  assert.equal(unknown.error.code, 'not_found')
+  assert.ok(!data.calls.some(([name]) => name === 'categories'), 'nothing is sent')
+
+  const done = await call('set_transaction_categories', { changes: [change] })
+  assert.deepEqual(done.changed, [
+    {
+      transaction_id: RECEIPT,
+      merchant: 'KMART',
+      old_category: 'Groceries',
+      new_category: 'Dining & Takeaways',
+    },
+  ])
+  assert.equal(done.remembered[0].old_category, null)
+  assert.deepEqual(logs.at(-1)[1], { count: 1, remember: 1 })
+
+  await call('set_transaction_note', {
+    transaction_id: RECEIPT,
+    note: 'Volleyball',
+    expected_note: null,
+  })
+  assert.deepEqual(data.calls.at(-1), ['note', RECEIPT, 'Volleyball', null])
+  assert.deepEqual(logs.at(-1)[1], {}, 'no note text in the log')
+})
+
+test('a receipt correction keeps whatever it does not name', async () => {
+  const other = { ...data, calls: [], saved: { id: RECEIPT, items: [], suggestions: [] } }
+  const lines = [
+    { line_id: 'a', old_name: 'paste', old_amount_cents: 578, amount_cents: 665 },
+    { line_id: 'b', old_name: 'duster', old_amount_cents: 999, name: 'air duster' },
+  ]
+  await runTool(tool('correct_receipt'), { receipt_id: RECEIPT, lines }, other, TODAY, log)
+  assert.deepEqual(
+    other.calls[0][2].map((l) => [l.name, l.amount_cents]),
+    [
+      ['paste', 665],
+      ['air duster', 999],
+    ]
+  )
+  assert.deepEqual(logs.at(-1)[1], { count: 2 })
+})
+
+test('database refusals become answers that Claude can act on', async () => {
+  const { supabaseData } = require('../src/lib/mcp/data.ts')
+  const id = '44444444-4444-4444-8444-444444444444'
+  const failing = (message) =>
+    supabaseData({ rpc: async () => ({ data: null, error: { message } }) })
+  const set = (message) => failing(message).setCategories([])
+  await assert.rejects(set('Transactions are not turned on for this app'), {
+    code: 'not_allowed',
+    message: /Transactions from Claude/,
+  })
+  await assert.rejects(set(`The category has changed: ${id}`), {
+    code: 'invalid_input',
+    extra: { transaction_id: id },
+  })
+  await assert.rejects(set('Transaction not found'), { code: 'not_found' })
+  await assert.rejects(set('something else'), { code: 'unavailable' })
+  await assert.rejects(failing('The note has changed').setNote(id, 'a', null), {
+    code: 'invalid_input',
+  })
+  await assert.rejects(failing('The lines do not add up: 2446').correctReceipt(id, []), {
+    code: 'invalid_input',
+    message: /\$24\.46/,
+  })
+  await assert.rejects(failing('Receipts are not turned on').correctReceipt(id, []), {
+    code: 'not_allowed',
+  })
 })

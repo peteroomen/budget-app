@@ -14,7 +14,7 @@ const COPY: Record<ConnectorPermission, { label: string; about: string; on: stri
     receipts: {
       label: 'Receipts from Claude',
       about:
-        'Let Claude save receipts you send in a chat, file them against transactions and undo a match.',
+        'Let Claude save receipts you send in a chat, correct their lines, file them against transactions and undo a match.',
       on: 'Claude can add receipts',
       off: 'Claude can no longer add receipts',
     },
@@ -24,6 +24,13 @@ const COPY: Record<ConnectorPermission, { label: string; about: string; on: stri
         'Let Claude set a budget cap when you ask for it in a chat. It cannot remove a cap or change a goal.',
       on: 'Claude can set budget caps',
       off: 'Claude can no longer set budget caps',
+    },
+    transactions: {
+      label: 'Transactions from Claude',
+      about:
+        'Let Claude set categories and notes when you ask for it in a chat, and remember the category of a shop. It cannot change amounts or delete anything.',
+      on: 'Claude can set categories and notes',
+      off: 'Claude can no longer set categories and notes',
     },
   }
 

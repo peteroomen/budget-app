@@ -43,6 +43,7 @@ function detail(r: LoadedReceipt) {
     other_cents: spent(['other']),
     discount_cents: spent(['discount']),
     items: r.items.map((i) => ({
+      line_id: i.id,
       name: i.name,
       printed: i.raw_text,
       quantity: i.quantity,
@@ -176,5 +177,54 @@ export const fileReceipt = defineTool({
     const { filed_against, possible_transactions } = detail(receipt)
     const result = { ...summary(receipt), filed_against, possible_transactions }
     return { result, rows: 1, logParams: { undo: transaction_id === null } }
+  },
+})
+
+export const correctReceipt = defineTool({
+  name: 'correct_receipt',
+  title: 'Correct receipt lines',
+  description:
+    'Correct the name or price of lines on one saved receipt: all change, or none. Use it only when the person asks for it. Call get_receipts with the receipt_id first. Corrected prices must add up to the receipt total, or keep the same sum as before. If a gift card or cash paid part, the total is only the amount on the card: never change prices to fit it. It cannot add or remove a line, or change the shop, date or total: the person does that in the Tide app.',
+  writes: true,
+  overwrites: true,
+  inputSchema: {
+    receipt_id: z.string().uuid(),
+    lines: z
+      .array(
+        z.object({
+          line_id: z.string().uuid().describe('From get_receipts'),
+          old_name: z.string().describe('The name it has now'),
+          old_amount_cents: z.number().int().describe('The price it has now'),
+          name: z.string().trim().min(1).max(120).optional().describe('Leave out to keep it'),
+          amount_cents: z
+            .number()
+            .int()
+            .min(-10_000_000)
+            .max(10_000_000)
+            .optional()
+            .describe('Line total including GST. Leave out to keep it'),
+        })
+      )
+      .min(1)
+      .max(100),
+  },
+  async run({ receipt_id, lines }, { data }) {
+    await data.correctReceipt(
+      receipt_id,
+      lines.map((l) => ({
+        line_id: l.line_id,
+        old_name: l.old_name,
+        old_amount_cents: l.old_amount_cents,
+        name: l.name ?? l.old_name,
+        amount_cents: l.amount_cents ?? l.old_amount_cents,
+      }))
+    )
+    const receipt = await data.receipt(receipt_id)
+    if (!receipt) throw new ToolError('not_found', 'No receipt with that id')
+    return {
+      result: { ...detail(receipt), note: 'They can undo it in Tide → Settings.' },
+      rows: lines.length,
+      logParams: { count: lines.length },
+    }
   },
 })

@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/server'
 
 type ActionResult = { error: string | null }
 
-/** Gives the connected apps one permission for this person, or takes it back (ADR 013 and 014). */
+/** Gives the connected apps one permission for this person, or takes it back (ADR 013 to 015). */
 export async function setConnectorAccess(
   permission: ConnectorPermission,
   on: boolean
@@ -71,4 +71,22 @@ export async function undoConnectorCap(changeId: string): Promise<ActionResult> 
   revalidatePath('/budgets')
   revalidatePath('/dashboard')
   return { error: null }
+}
+
+/** Puts back what an app changed. Anything that has changed again since stays as it is. */
+export async function undoConnectorChange(
+  changeId: string
+): Promise<ActionResult & { kept: number }> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .rpc('undo_connector_change', { p_change: changeId })
+    .single<{ restored: number; kept: number }>()
+  if (error || !data) {
+    console.error('[connector] undo change:', error?.message)
+    return { error: 'Please try again.', kept: 0 }
+  }
+  if (data.restored === 0)
+    return { error: 'That has changed since. Correct it in Tide.', kept: data.kept }
+  revalidatePath('/', 'layout')
+  return { error: null, kept: data.kept }
 }

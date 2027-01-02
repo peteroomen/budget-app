@@ -6,7 +6,7 @@ import { loadReceipt, loadReceipts, type LoadedReceipt } from '@/lib/receipts/lo
 import type { ReceiptRead } from '@/lib/receipts/parse'
 import type { ReceiptSummary } from '@/lib/receipts/state'
 import type { Account, FocusGoal } from '@/types'
-import { ToolError } from './common'
+import { money, ToolError } from './common'
 
 export interface ImportRecord {
   account_id: string | null
@@ -16,6 +16,33 @@ export interface ImportRecord {
 }
 
 export type AddOutcome = 'saved' | 'already_saved' | 'possible_duplicate'
+
+export interface CategoryChange {
+  transaction_id: string
+  category_id: string
+  /** Refused if the transaction no longer has this category. */
+  expected_category_id: string | null
+  /** Also saves the rule for future transactions from this shop. */
+  remember: boolean
+}
+
+interface Recategorised {
+  shop: string
+  old_category_id: string | null
+  new_category_id: string
+}
+export interface CategoryChangesDone {
+  transactions: (Recategorised & { transaction_id: string })[]
+  rules: Recategorised[]
+}
+
+export interface LineCorrection {
+  line_id: string
+  old_name: string
+  old_amount_cents: number
+  name: string
+  amount_cents: number
+}
 
 /** Everything the tools read, and the few changes an app can make. Injected so tools are tested without a database. */
 export interface McpData {
@@ -36,6 +63,12 @@ export interface McpData {
   linkReceipt(id: string, transactionId: string | null): Promise<void>
   /** Refused if the cap is no longer `expected` (null for no cap). */
   setBudgetCap(categoryId: string, cents: number, expected: number | null): Promise<void>
+  /** Category id by merchant name, for every shop that Tide remembers. */
+  shopRules(): Promise<Map<string, string>>
+  setCategories(changes: CategoryChange[]): Promise<CategoryChangesDone>
+  /** Refused if the note is no longer `expected` (null for no note). */
+  setNote(transactionId: string, note: string, expected: string | null): Promise<void>
+  correctReceipt(id: string, lines: LineCorrection[]): Promise<void>
 }
 
 /** Receipts are off for every app until a person turns them on (ADR 013). */
@@ -43,8 +76,34 @@ function checkReceiptAccess(error: { message: string } | null) {
   if (error?.message.includes('Receipts are not turned on'))
     throw new ToolError(
       'not_allowed',
-      'Saving receipts from Claude is off. The person can turn it on in Tide: Settings, Household, "Receipts from Claude".'
+      'Receipts from Claude are off. The person can turn it on in Tide: Settings, Household, "Receipts from Claude".'
     )
+}
+
+function checkTransactionError(error: { message: string } | null) {
+  if (!error) return
+  const { message } = error
+  if (message.includes('Transactions are not turned on'))
+    throw new ToolError(
+      'not_allowed',
+      'Changing transactions from Claude is off. The person can turn it on in Tide: Settings, Household, "Transactions from Claude".'
+    )
+  const refused = message.match(
+    /(The category has changed|No shop name to remember|Two categories for one shop): ([0-9a-f-]{36})/
+  )
+  if (refused)
+    throw new ToolError(
+      'invalid_input',
+      `Nothing was changed. ${refused[1]}. Check this transaction.`,
+      { transaction_id: refused[2] }
+    )
+  if (message.includes('The note has changed'))
+    throw new ToolError('invalid_input', 'Not changed: that is not the note it has now. Check it.')
+  if (message.includes('Each transaction once'))
+    throw new ToolError('invalid_input', 'Nothing was changed. Send each transaction once.')
+  const missing = message.match(/(Transaction|Category) not found/)
+  if (missing) throw new ToolError('not_found', `Nothing was changed. ${missing[0]}.`)
+  unavailable()
 }
 
 function unavailable(): never {
@@ -53,7 +112,7 @@ function unavailable(): never {
 
 /**
  * Access as the token's user. RLS scopes every query to the active household, and the database
- * refuses every write except the connector receipt and budget cap functions (ADR 010, 013 and 014).
+ * refuses every write except the connector functions (ADR 010, 013, 014 and 015).
  */
 export function supabaseData(db: SupabaseClient): McpData {
   let firstDate: Promise<string | null> | null = null
@@ -160,6 +219,54 @@ export function supabaseData(db: SupabaseClient): McpData {
         )
       if (error?.message.includes('The cap has changed'))
         throw new ToolError('invalid_input', 'Not changed: the cap changed a moment ago. Check it.')
+      if (error) unavailable()
+    },
+    async shopRules() {
+      try {
+        const rows = await readAll<{ merchant_name: string; category_id: string }>((from, to) =>
+          db
+            .from('merchant_category_map')
+            .select('merchant_name, category_id')
+            .order('id')
+            .range(from, to)
+        )
+        return new Map(rows.map((r) => [r.merchant_name, r.category_id]))
+      } catch {
+        unavailable()
+      }
+    },
+    async setCategories(changes) {
+      const { data, error } = await db.rpc('connector_set_categories', { p_changes: changes })
+      checkTransactionError(error)
+      return data as CategoryChangesDone
+    },
+    async setNote(transactionId, note, expected) {
+      const { error } = await db.rpc('connector_set_note', {
+        p_transaction: transactionId,
+        p_note: note,
+        p_expected: expected,
+      })
+      checkTransactionError(error)
+    },
+    async correctReceipt(id, lines) {
+      const { error } = await db.rpc('connector_correct_receipt', {
+        p_receipt: id,
+        p_lines: lines,
+      })
+      checkReceiptAccess(error)
+      if (error?.message.includes('Receipt not found'))
+        throw new ToolError('not_found', 'No receipt with that id')
+      if (error?.message.includes('The receipt has changed'))
+        throw new ToolError(
+          'invalid_input',
+          'Nothing was changed: a line is not as you described it. Call get_receipts again.'
+        )
+      const sum = error?.message.match(/The lines do not add up: (-?\d+)/)
+      if (sum)
+        throw new ToolError(
+          'invalid_input',
+          `Nothing was changed: the lines would add up to ${money(Number(sum[1]))}, which is not the receipt total. Never change a price only to make it fit. Check the prices with the person. If a gift card or cash paid part, they can correct it in the Tide app.`
+        )
       if (error) unavailable()
     },
     async archivedCaps(month) {
