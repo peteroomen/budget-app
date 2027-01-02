@@ -13,7 +13,8 @@ interface Picked {
   url: string
 }
 
-export function ReceiptScanner() {
+/** The page heading with its Add button, and the chosen photos below. */
+export function ReceiptScanner({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const input = useRef<HTMLInputElement>(null)
   const urls = useRef<string[]>([])
@@ -60,12 +61,16 @@ export function ReceiptScanner() {
         tabIndex={-1}
         onChange={(e) => add(e.target.files)}
       />
-      {picked.length === 0 ? (
-        <Button size="lg" className="w-full sm:w-auto" onClick={() => input.current?.click()}>
-          <Camera />
-          Scan receipt
-        </Button>
-      ) : (
+      <div className="flex items-center justify-between gap-3">
+        {children}
+        {picked.length === 0 && (
+          <Button className="h-11 px-4" onClick={() => input.current?.click()}>
+            <Camera />
+            Add receipt
+          </Button>
+        )}
+      </div>
+      {picked.length > 0 && (
         <div className="space-y-3 rounded-xl border bg-card p-4">
           <p className="text-body-sm text-muted-foreground">
             Long receipt? Add more photos from top to bottom, overlapping a little.

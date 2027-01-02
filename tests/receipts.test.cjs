@@ -31,6 +31,9 @@ const reading = (extra = {}) => ({
   ...extra,
 })
 
+const { byMonth, searchReceipts } = require('../src/lib/receipts/browse.ts')
+const { difference, lineChanges } = require('../src/components/receipts/edit-state.ts')
+
 test('a reading that adds up is accepted in whole cents', () => {
   const r = parseReceiptRead(reading(), today)
   assert.equal(r.review_reason, null)
@@ -287,4 +290,73 @@ test('no enum in the reading schema has a list of types, which the Claude API re
   walk(RECEIPT_SCHEMA)
   assert.equal(enums.length, 2)
   for (const node of enums) assert.equal(node.type, 'string')
+})
+
+const row = (over) => ({
+  id: 'a',
+  status: 'ready',
+  store: 'Shop',
+  purchased_on: '2027-01-02',
+  total_cents: 1000,
+  review_reason: null,
+  transaction_id: 't',
+  match_source: 'auto',
+  created_at: '2027-01-02T00:00:00Z',
+  items: [{ count: 1 }],
+  ...over,
+})
+
+test('receipts are listed by month, and a second copy is not counted twice', () => {
+  const months = byMonth([
+    row({ id: 'old', purchased_on: '2026-12-29' }),
+    row({ id: 'copy', review_reason: 'duplicate' }),
+    row({ id: 'new', purchased_on: '2027-01-03' }),
+    row({
+      id: 'undated',
+      purchased_on: null,
+      total_cents: null,
+      created_at: '2026-12-31T12:00:00Z',
+    }),
+  ])
+  assert.deepEqual(
+    months.map((m) => [m.month, m.totalCents, m.receipts.map((r) => r.id)]),
+    [
+      ['2027-01', 1000, ['new', 'copy', 'undated']],
+      ['2026-12', 1000, ['old']],
+    ]
+  )
+})
+
+test('a search finds a shop or an item', () => {
+  const rows = [row({ id: 'a', store: 'Kmart' }), row({ id: 'b' }), row({ id: 'c', store: null })]
+  const hits = [{ receipt_id: 'b', name: 'milk', amount_cents: 400 }]
+  assert.deepEqual(
+    searchReceipts(rows, [], ' kma ').map((r) => r.id),
+    ['a']
+  )
+  assert.deepEqual(
+    searchReceipts(rows, hits, 'milk').map((r) => r.id),
+    ['b']
+  )
+})
+
+test('an edit sends only what changed, and shows how far the lines are from the total', () => {
+  const line = (key, name, amount) => ({ key, id: key, name, amount, removed: false })
+  const before = [line('a', 'milk', '4.00'), line('b', 'wipes', '5.00'), line('c', 'bag', '1.00')]
+  const after = [
+    before[0],
+    { ...before[1], amount: '6.99' },
+    { ...before[2], removed: true },
+    { ...line('n', 'bread', '$2.35'), id: null },
+  ]
+  assert.deepEqual(lineChanges(before, before), { items: [], removed: [] })
+  assert.deepEqual(lineChanges(after, before), {
+    items: [
+      { id: 'b', name: 'wipes', amount: '6.99' },
+      { id: null, name: 'bread', amount: '$2.35' },
+    ],
+    removed: ['c'],
+  })
+  assert.equal(difference(after, '15.34'), -200)
+  assert.equal(difference([{ ...before[0], amount: '' }], '4.00'), null)
 })

@@ -1,7 +1,7 @@
 import { addDays } from '@/lib/bank/akahu'
-import { loadReceipt, loadReceipts, type LoadedReceipt } from '@/lib/receipts/load'
+import type { ItemHit, ReceiptRow } from '@/lib/receipts/browse'
+import { loadReceipt, loadReceipts, searchItems, type LoadedReceipt } from '@/lib/receipts/load'
 import { photoPaths, RECEIPT_BUCKET } from '@/lib/receipts/scan'
-import type { ReceiptSummary } from '@/lib/receipts/state'
 import { createClient } from '@/lib/supabase/server'
 import { monthDateRange } from '@/lib/utils/month'
 
@@ -11,12 +11,19 @@ export interface ReceiptDetail extends LoadedReceipt {
   photoUrls: string[]
 }
 
-export async function getReceipts(): Promise<{ data: ReceiptSummary[]; error: string | null }> {
+export async function getReceipts(
+  query: string
+): Promise<{ data: { receipts: ReceiptRow[]; hits: ItemHit[] }; error: string | null }> {
   try {
-    return { data: await loadReceipts(await createClient()), error: null }
+    const supabase = await createClient()
+    const [receipts, hits] = await Promise.all([
+      loadReceipts(supabase, 1000),
+      query ? searchItems(supabase, query) : [],
+    ])
+    return { data: { receipts, hits }, error: null }
   } catch (error) {
     console.error('getReceipts:', error instanceof Error ? error.message : error)
-    return { data: [], error: 'Receipts are unavailable right now.' }
+    return { data: { receipts: [], hits: [] }, error: 'Receipts are unavailable right now.' }
   }
 }
 
