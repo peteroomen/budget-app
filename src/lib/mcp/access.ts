@@ -2,6 +2,7 @@
 export const ACCESS_TABLES = {
   receipts: 'connector_receipt_access',
   budgets: 'connector_budget_access',
+  transactions: 'connector_transaction_access',
 } as const
 export type ConnectorPermission = keyof typeof ACCESS_TABLES
 

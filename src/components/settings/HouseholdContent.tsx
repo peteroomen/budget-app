@@ -11,9 +11,10 @@ import { HouseholdsPanel } from '@/components/settings/HouseholdsPanel'
 import { WeeklyEmailToggle } from '@/components/settings/WeeklyEmailToggle'
 import { ConnectorAccessToggle } from '@/components/settings/ConnectorAccessToggle'
 import { ConnectorCapChanges } from '@/components/settings/ConnectorCapChanges'
+import { ConnectorChanges } from '@/components/settings/ConnectorChanges'
 import { PushToggle } from '@/components/settings/PushToggle'
 import type { ConnectorAccess } from '@/lib/mcp/access'
-import type { ConnectorCapChange } from '@/lib/queries/connector'
+import type { ConnectorCapChange, ConnectorChange } from '@/lib/queries/connector'
 import type { HouseholdMembership } from '@/types'
 
 interface HouseholdContentProps {
@@ -25,6 +26,9 @@ interface HouseholdContentProps {
   connectorReceipts: ConnectorAccess | null
   connectorBudgets: ConnectorAccess | null
   connectorCapChanges: ConnectorCapChange[]
+  connectorTransactions: ConnectorAccess | null
+  connectorTransactionChanges: ConnectorChange[]
+  connectorReceiptChanges: ConnectorChange[]
   openCreateByDefault?: boolean
 }
 
@@ -41,6 +45,9 @@ export function HouseholdContent({
   connectorReceipts,
   connectorBudgets,
   connectorCapChanges,
+  connectorTransactions,
+  connectorTransactionChanges,
+  connectorReceiptChanges,
   openCreateByDefault = false,
 }: HouseholdContentProps) {
   const [value, setValue] = useState(centsToDollars(expectedMonthlyIncomeCents))
@@ -119,7 +126,14 @@ export function HouseholdContent({
       <WeeklyEmailToggle initialOptIn={weeklyEmailOptIn} />
       <PushToggle />
       {connectorReceipts !== null && (
-        <ConnectorAccessToggle permission="receipts" initial={connectorReceipts} />
+        <ConnectorAccessToggle permission="receipts" initial={connectorReceipts}>
+          <ConnectorChanges changes={connectorReceiptChanges} />
+        </ConnectorAccessToggle>
+      )}
+      {connectorTransactions !== null && (
+        <ConnectorAccessToggle permission="transactions" initial={connectorTransactions}>
+          <ConnectorChanges changes={connectorTransactionChanges} />
+        </ConnectorAccessToggle>
       )}
       {connectorBudgets !== null && (
         <ConnectorAccessToggle permission="budgets" initial={connectorBudgets}>

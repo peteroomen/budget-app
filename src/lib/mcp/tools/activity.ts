@@ -23,7 +23,7 @@ export const searchTransactions = defineTool({
   name: 'search_transactions',
   title: 'Search transactions',
   description:
-    'Find individual transactions by text, period, category, account, amount and direction. Removed bank rows never appear. Transfers are included and labelled unless include_transfers is false.',
+    'Find individual transactions by text, period, category, account, amount and direction. Removed bank rows never appear. Transfers are included and labelled unless include_transfers is false. remembered_category is what Tide gives future transactions with that merchant name.',
   inputSchema: {
     query: z
       .string()
@@ -49,10 +49,12 @@ export const searchTransactions = defineTool({
   },
   async run(args, { data, today }) {
     const period = resolvePeriod(args, 1461, defaultPeriod(3, today))
-    const [snapshot, accounts] = await Promise.all([
+    const [snapshot, accounts, rules] = await Promise.all([
       data.snapshot(period.from, period.to),
       data.accounts(),
+      data.shopRules(),
     ])
+    const categoryNames = new Map(snapshot.categories.map((c) => [c.id, c.name]))
     const category = args.category ? resolveCategory(snapshot.categories, args.category) : null
     const account = args.account ? resolveAccount(accounts, args.account) : null
     const q = args.query?.trim().toLowerCase()
@@ -85,7 +87,9 @@ export const searchTransactions = defineTool({
           description: t.description,
           amount_cents: t.amount_cents,
           amount: money(t.amount_cents),
+          category_id: t.category_id,
           category: t.category?.name ?? null,
+          remembered_category: categoryNames.get(rules.get(t.merchant_name ?? '') ?? '') ?? null,
           category_type: t.category?.type ?? null,
           account: names.get(t.account_id) ?? null,
           is_recurring: t.is_recurring,

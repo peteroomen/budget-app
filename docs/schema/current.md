@@ -2,8 +2,8 @@
 
 > Auto-maintained. Update this file after every migration.
 
-**Migrations:** up to `20270102000000_connector_budget_caps.sql` (production status of each migration: check deploy history)
-**Last updated:** 2027-01-01
+**Migrations:** up to `20270104000000_connector_corrections.sql` (production status of each migration: check deploy history)
+**Last updated:** 2027-01-03
 
 ---
 
@@ -280,6 +280,17 @@ No push is sent by this migration alone. See `docs/push-setup.md` for activation
 - `connector_budget_access`: `(user_id, client_id)`, who may use it. RLS: own rows. Off by default.
 - `connector_budget_changes`: one row per cap an app changed (`category_id`, nullable `old_cents`,
   `new_cents`, `user_id`, `client_id`). RLS: household members read. Nobody but the function writes.
+- `20270104000000_connector_corrections.sql` (ADR 015) adds `connector_set_categories(jsonb)`,
+  `connector_set_note(uuid, text, text)` and `connector_correct_receipt(uuid, jsonb)`. The first two
+  check `connector_transaction_access` and the third `connector_receipt_access`. `transactions`,
+  `merchant_category_map` and `connector_changes` use `reject_oauth_flagged_write(flag)` for their
+  `oauth_read_only` trigger.
+- `connector_transaction_access`: `(user_id, client_id)`. RLS: own rows. Off by default.
+- `connector_changes`: one row per call. `kind` `categories` | `note` | `receipt`; `summary`;
+  `detail` jsonb (old and new values); nullable `undone_at`; `user_id`; `client_id`. RLS: household
+  members read. Nobody but the functions writes.
+- `undo_connector_change(uuid)`: app sessions only. Puts back what nobody has changed since, and
+  returns `(restored, kept)`. A receipt goes back whole or not at all.
 
 ## Focus goals
 

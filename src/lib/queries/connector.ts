@@ -17,6 +17,14 @@ export interface ConnectorCapChange {
   current: boolean
 }
 
+export interface ConnectorChange {
+  id: string
+  kind: 'categories' | 'note' | 'receipt'
+  summary: string
+  created_at: string
+  undone_at: string | null
+}
+
 /**
  * Whether Claude has one permission from this person. Null when there is nothing to show: the
  * connector is not set up for them, and no app still has permission.
@@ -78,4 +86,23 @@ export async function getConnectorCapChanges(): Promise<ConnectorCapChange[]> {
       current: latest && caps.get(category_id) === change.new_cents,
     }
   })
+}
+
+/** The last few changes of these kinds that an app made in this household. */
+export async function getConnectorChanges(
+  kinds: ConnectorChange['kind'][]
+): Promise<ConnectorChange[]> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('connector_changes')
+    .select('id, kind, summary, created_at, undone_at')
+    .in('kind', kinds)
+    .order('created_at', { ascending: false })
+    .limit(5)
+    .returns<ConnectorChange[]>()
+  if (error) {
+    console.error('getConnectorChanges:', error.message)
+    return []
+  }
+  return data
 }

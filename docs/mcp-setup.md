@@ -2,7 +2,8 @@
 
 A remote MCP server lets Claude (claude.ai web and mobile) answer questions about the
 household's finances. Plan: `docs/mcp-connector-plan.md`. Security model: ADR 010. It is
-read-only, unless a person turns on receipts or budget caps in Tide's settings (ADR 013 and 014).
+read-only, unless a person turns on receipts, transactions or budget caps in Tide's settings (ADR
+013, 014 and 015).
 
 The connector is **off** until `MCP_ALLOWED_CLIENT_IDS` and `MCP_ALLOWED_USER_IDS` are both set.
 With either missing, the consent page refuses, the resource metadata returns 404 and the MCP
@@ -20,8 +21,7 @@ endpoint rejects every token.
   - checks the client ID, Claude's callback URL, your user ID and an active household;
   - shows a read-only consent screen.
 - **Tokens:** a normal Supabase access token plus a `client_id` claim. The database refuses
-  every write from such a token, except through the receipt and budget cap functions (ADR 010, 013
-  and 014). The MCP route uses it with the anon key, so RLS
+  every write from such a token, except through the connector functions (ADR 010, 013, 014 and 015). The MCP route uses it with the anon key, so RLS
   scopes every read to your active household.
 
 ## Activation steps (all performed by Peter)
@@ -58,9 +58,10 @@ endpoint rejects every token.
    - These settings can't be edited later; remove the connector and add it again to change
      them.
 7. **Connect:** approve on the Tide consent page. Then on the connector's page, set each Tide
-   tool to **Always allow**, except `save_receipt`, `file_receipt` and `set_budget_cap`, which should
-   ask first. To let Claude use them, also turn on **Receipts from Claude** or **Budget caps from
-   Claude** in Tide → Settings.
+   tool to **Always allow**, except the ones that change Tide, which should ask first: `save_receipt`,
+   `file_receipt`, `correct_receipt`, `set_transaction_categories`, `set_transaction_note` and
+   `set_budget_cap`. To let Claude use them, also turn on **Receipts from Claude**, **Transactions
+   from Claude** or **Budget caps from Claude** in Tide → Settings.
 8. **Rate limit:** Vercel → Firewall → add a rate-limit rule for path prefix `/api/mcp`,
    for example 60 requests per minute per IP, returning 429. The code already caps
    ranges, rows (≤200 per search page) and request size, with `maxDuration` 30 s.
