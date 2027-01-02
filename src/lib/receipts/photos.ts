@@ -1,4 +1,6 @@
 export const MAX_PHOTOS = 6
+/** Photos a person can choose at once, for several receipts. */
+export const MAX_BATCH = 20
 /** Vercel refuses request bodies over 4.5 MB, so the browser shrinks photos to fit this. */
 export const MAX_PHOTOS_BYTES = 4_000_000
 
@@ -18,11 +20,12 @@ export function photoType(b: Uint8Array): PhotoType | null {
 }
 
 export async function photosFromForm(
-  form: FormData
+  form: FormData,
+  max = MAX_PHOTOS
 ): Promise<{ photos: ReceiptPhoto[] } | { error: string }> {
   const files = form.getAll('photos').filter((f): f is File => f instanceof File && f.size > 0)
   if (files.length === 0) return { error: 'Add at least one photo.' }
-  if (files.length > MAX_PHOTOS) return { error: `Use ${MAX_PHOTOS} photos or fewer.` }
+  if (files.length > max) return { error: `Use ${max} photos or fewer.` }
   if (files.reduce((sum, f) => sum + f.size, 0) > MAX_PHOTOS_BYTES)
     return { error: 'Those photos are too large. Try fewer.' }
   const photos: ReceiptPhoto[] = []

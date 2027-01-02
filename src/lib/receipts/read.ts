@@ -72,7 +72,16 @@ export const RECEIPT_SCHEMA = {
 }
 
 /** Claude's raw reading. Throws if the request fails or is cut short. */
-export async function readReceiptPhotos(photos: ReceiptPhoto[]): Promise<unknown> {
+export function readReceiptPhotos(photos: ReceiptPhoto[]): Promise<unknown> {
+  return askAboutPhotos(photos, PROMPT, RECEIPT_SCHEMA, 16000)
+}
+
+export async function askAboutPhotos(
+  photos: ReceiptPhoto[],
+  prompt: string,
+  schema: Record<string, unknown>,
+  maxTokens: number
+): Promise<unknown> {
   const client = new Anthropic({
     apiKey: process.env.TIDE_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
     timeout: 90_000,
@@ -80,8 +89,8 @@ export async function readReceiptPhotos(photos: ReceiptPhoto[]): Promise<unknown
   })
   const response = await client.messages.create({
     model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: RECEIPT_SCHEMA } },
+    max_tokens: maxTokens,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
     messages: [
       {
         role: 'user',
@@ -94,7 +103,7 @@ export async function readReceiptPhotos(photos: ReceiptPhoto[]): Promise<unknown
               data: Buffer.from(photo.bytes).toString('base64'),
             },
           })),
-          { type: 'text' as const, text: PROMPT },
+          { type: 'text' as const, text: prompt },
         ],
       },
     ],

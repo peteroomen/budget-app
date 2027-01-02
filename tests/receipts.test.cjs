@@ -31,6 +31,7 @@ const reading = (extra = {}) => ({
   ...extra,
 })
 
+const { movePhoto, parseGroups, splitGroup } = require('../src/lib/receipts/groups.ts')
 const { byMonth, searchReceipts } = require('../src/lib/receipts/browse.ts')
 const { difference, lineChanges } = require('../src/components/receipts/edit-state.ts')
 
@@ -359,4 +360,36 @@ test('an edit sends only what changed, and shows how far the lines are from the 
   })
   assert.equal(difference(after, '15.34'), -200)
   assert.equal(difference([{ ...before[0], amount: '' }], '4.00'), null)
+})
+
+test('every chosen photo ends up in exactly one receipt, whatever Claude says', () => {
+  const g = (store, photos, sure = true) => ({ store, photos, sure })
+  const sorted = (receipts, count) => parseGroups({ receipts }, count)
+  assert.deepEqual(sorted([g("PAK'nSAVE", [3, 1]), g('Kmart', [2], false)], 3), [
+    g("PAK'nSAVE", [2, 0]),
+    g('Kmart', [1], false),
+  ])
+  const odd = sorted([g('A', [1, 1, 9, 0, 'x']), g('B', [1]), null], 3)
+  assert.deepEqual(odd, [g('A', [0]), g(null, [1]), g(null, [2])])
+  assert.deepEqual(parseGroups(null, 2), [g(null, [0]), g(null, [1])])
+  const long = sorted([g('A', [1, 2, 3, 4, 5, 6, 7])], 7)
+  assert.deepEqual(
+    long.map((x) => [x.photos.length, x.sure]),
+    [
+      [6, false],
+      [1, false],
+    ]
+  )
+})
+
+test('a person can move a photo, or split a receipt', () => {
+  const groups = [
+    { store: 'A', photos: [0, 1], sure: false },
+    { store: 'B', photos: [2], sure: true },
+  ]
+  const photos = (list) => list.map((x) => x.photos)
+  assert.deepEqual(photos(movePhoto(groups, 1, 1)), [[0], [2, 1]])
+  assert.deepEqual(photos(movePhoto(groups, 2, 0)), [[0, 1, 2]], 'an empty receipt goes away')
+  assert.deepEqual(photos(movePhoto(groups, 0, null)), [[1], [2], [0]])
+  assert.deepEqual(photos(splitGroup(groups, 0)), [[0], [1], [2]])
 })
