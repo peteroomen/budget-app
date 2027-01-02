@@ -184,7 +184,7 @@ export const correctReceipt = defineTool({
   name: 'correct_receipt',
   title: 'Correct receipt lines',
   description:
-    'Correct the name or price of lines on one saved receipt: all change, or none. Use it only when the person asks for it. Call get_receipts with the receipt_id first. Corrected prices must add up to the receipt total. It cannot add or remove a line, or change the shop, date or total: the person does that in the Tide app.',
+    'Correct the name or price of lines on one saved receipt: all change, or none. Use it only when the person asks for it. Call get_receipts with the receipt_id first. Corrected prices must add up to the receipt total, or keep the same sum as before. If a gift card or cash paid part, the total is only the amount on the card: never change prices to fit it. It cannot add or remove a line, or change the shop, date or total: the person does that in the Tide app.',
   writes: true,
   overwrites: true,
   inputSchema: {

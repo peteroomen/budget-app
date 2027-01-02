@@ -265,7 +265,7 @@ export function supabaseData(db: SupabaseClient): McpData {
       if (sum)
         throw new ToolError(
           'invalid_input',
-          `Nothing was changed: the lines would add up to ${money(Number(sum[1]))}, not the receipt total. Check the prices with the person. They can also correct it in the Tide app.`
+          `Nothing was changed: the lines would add up to ${money(Number(sum[1]))}, which is not the receipt total. Never change a price only to make it fit. Check the prices with the person. If a gift card or cash paid part, they can correct it in the Tide app.`
         )
       if (error) unavailable()
     },

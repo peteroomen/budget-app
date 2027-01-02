@@ -53,7 +53,8 @@ export default async function SettingsPage({
     connectorBudgets,
     connectorCapChanges,
     connectorTransactions,
-    connectorTransactionChanges,
+    connectorCategoryChanges,
+    connectorNoteChanges,
     connectorReceiptChanges,
   ] = await Promise.all([
     getAccounts(),
@@ -69,8 +70,9 @@ export default async function SettingsPage({
     getConnectorAccess('budgets', user?.id),
     getConnectorCapChanges(),
     getConnectorAccess('transactions', user?.id),
-    getConnectorChanges(['categories', 'note']),
-    getConnectorChanges(['receipt']),
+    getConnectorChanges('categories'),
+    getConnectorChanges('note'),
+    getConnectorChanges('receipt'),
   ])
 
   return (
@@ -95,7 +97,10 @@ export default async function SettingsPage({
             connectorBudgets={connectorBudgets}
             connectorCapChanges={connectorCapChanges}
             connectorTransactions={connectorTransactions}
-            connectorTransactionChanges={connectorTransactionChanges}
+            connectorTransactionChanges={[
+              ...connectorCategoryChanges,
+              ...connectorNoteChanges,
+            ].sort((a, b) => b.created_at.localeCompare(a.created_at))}
             connectorReceiptChanges={connectorReceiptChanges}
             openCreateByDefault={openCreate}
           />

@@ -60,7 +60,7 @@ and Tide changes. One PR adds every write tool that is worth having.
   and 2. Tool 3 uses "Receipts from Claude", and that switch's text changes to say so.
 - Writes go through three database functions with the guard from ADR 013. Transactions and shop rules
   get their own flag. Everything else stays read-only.
-- Every change is recorded. Settings shows the last five with Undo. Undo of a group puts back each
+- Every change is recorded. Settings shows the last five of each kind with Undo. Undo of a group puts back each
   transaction and rule that nobody has changed since.
 - Worst case from a misleading bank description: wrong categories or rules, which move spending
   between categories or out of the totals. No amount, date or transaction changes.

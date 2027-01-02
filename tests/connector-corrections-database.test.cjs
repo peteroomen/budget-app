@@ -146,7 +146,7 @@ test('an app sets categories and notes only with permission, from current values
   const sorted = await lastChange()
   assert.deepEqual(
     [sorted.household_id, sorted.user_id, sorted.client_id, sorted.summary],
-    [one.home, u1, 'claude', '4 transactions sorted']
+    [one.home, u1, 'claude', '4 transactions sorted, 2 shops remembered']
   )
   assert.deepEqual(await set(change(kmart, b, b, true)), { transactions: [], rules: [] })
   assert.equal((await rows('select id from connector_changes')).length, 1, 'no change, no history')
@@ -193,6 +193,49 @@ test('an app sets categories and notes only with permission, from current values
   assert.equal((await tx(nameless)).category_id, a, 'a later change by a person stays')
   assert.deepEqual(await rule('KMART'), { category_id: a, is_manual: false })
   assert.equal(await rule('NEW SHOP'), undefined)
+
+  const order = async (...merchants) => {
+    await as(u1)
+    const ids = []
+    for (const m of merchants) ids.push(await add(one.account, m))
+    await as(u1, 'claude')
+    return ids.sort()
+  }
+  const [x, y] = await order('OVERLAP', 'OVERLAP')
+  await set(change(x, a, null, true), change(y, a))
+  const first = await lastChange()
+  await set(change(x, b, a, true))
+  const second = await lastChange()
+  assert.equal(
+    second.summary,
+    'OVERLAP → ' +
+      (await row('select name from categories where id=$1', [b])).name +
+      ', shop remembered'
+  )
+  await as(u1)
+  assert.deepEqual(await undo(first.id), { restored: 1, kept: 2 }, 'oldest first')
+  assert.deepEqual(await undo(first.id), { restored: 0, kept: 2 })
+  assert.deepEqual(await undo(second.id), { restored: 2, kept: 0 })
+  assert.deepEqual(await undo(first.id), { restored: 2, kept: 0 }, 'the rest can go back later')
+  assert.equal((await tx(x)).category_id, null)
+  assert.equal(await rule('OVERLAP'), undefined)
+
+  const [p, q] = await order('SAVED', 'SAVED')
+  await as(u1)
+  await db.query(
+    "insert into merchant_category_map(household_id,merchant_name,category_id,is_manual) values ($1,'SAVED',$2,true)",
+    [one.home, a]
+  )
+  await as(u1, 'claude')
+  for (const [one_, two_] of [
+    [a, b],
+    [b, a],
+  ])
+    await assert.rejects(
+      set(change(p, one_, null, true), change(q, two_, null, true)),
+      /Two categories for one shop/,
+      'also when one of them is already saved'
+    )
 
   await as(u1, 'claude')
   await set(change(kmart, c, a, true))
@@ -262,6 +305,10 @@ test('an app corrects receipt lines only so that they still add up, and a person
   await assert.rejects(correct(gst, line(gst, 1, 800, 999)), /The receipt has changed/)
   await assert.rejects(correct(gst, line(giftCard, 1, 4000, 1)), /The receipt has changed/)
   await assert.rejects(correct(gst, line(gst, 1, 869, 869, ' ')), /Invalid receipt lines/)
+  await assert.rejects(
+    correct(gst, line(gst, 1, 869, 869, 'a'), { ...line(gst, 1, 869, 869, 'b'), old_name: 'a' }),
+    /Invalid receipt lines/
+  )
   assert.deepEqual(await amounts(gst), [869, 869, 578])
 
   await correct(gst, line(gst, 1, 869, 999), line(gst, 2, 869, 999), line(gst, 3, 578, 665))

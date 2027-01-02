@@ -94,13 +94,17 @@ create function public.connector_set_categories(p_changes jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v_household uuid := public.require_connector_transaction_access();
  c record; t public.transactions; m public.merchant_category_map; v_shop text; v_category text;
- v_done jsonb := '[]'; v_rules jsonb := '[]'; v_result jsonb;
+ v_done jsonb := '[]'; v_rules jsonb := '[]'; v_remember jsonb := '{}'; v_summary text; v_result jsonb;
 begin
  if jsonb_typeof(p_changes) is distinct from 'array' or jsonb_array_length(p_changes) not between 1 and 25 then
   raise exception 'Invalid changes';
  end if;
  if (select count(distinct (i ->> 'transaction_id')::uuid) from jsonb_array_elements(p_changes) i)
   <> jsonb_array_length(p_changes) then raise exception 'Each transaction once'; end if;
+ -- The bank sync and imports lock the account before its transactions. Do the same, or they can deadlock.
+ perform 1 from public.accounts where household_id = v_household and id in (select account_id
+  from public.transactions where id in (select (i ->> 'transaction_id')::uuid from jsonb_array_elements(p_changes) i))
+  order by id for update;
  perform set_config('tide.connector_transaction', (select key::text from connector_private.receipt_key), true);
  for c in select (i ->> 'transaction_id')::uuid as id, (i ->> 'category_id')::uuid as category,
    (i ->> 'expected_category_id')::uuid as expected, coalesce((i ->> 'remember')::boolean, false) as remember
@@ -119,10 +123,10 @@ begin
   end if;
   continue when not c.remember;
   if t.merchant_name is null then raise exception 'No shop name to remember: %', c.id; end if;
-  if exists (select 1 from jsonb_array_elements(v_rules) r where r ->> 'shop' = t.merchant_name
-    and (r ->> 'new_category_id')::uuid <> c.category) then
+  if (v_remember ->> t.merchant_name)::uuid <> c.category then
    raise exception 'Two categories for one shop: %', c.id;
   end if;
+  v_remember := v_remember || jsonb_build_object(t.merchant_name, c.category);
   select * into m from public.merchant_category_map where household_id = v_household
    and merchant_name = t.merchant_name for update;
   continue when found and m.category_id = c.category and m.is_manual;
@@ -135,11 +139,14 @@ begin
  perform set_config('tide.connector_transaction', '', true);
  v_result := jsonb_build_object('transactions', v_done, 'rules', v_rules);
  if v_done <> '[]' or v_rules <> '[]' then
-  perform public.record_connector_change(v_household, 'categories', case
-   when jsonb_array_length(v_done) > 1 then jsonb_array_length(v_done) || ' transactions sorted'
-   when v_done <> '[]' then left(v_done -> 0 ->> 'shop', 100) || ' → ' || (v_done -> 0 ->> 'category')
-   when jsonb_array_length(v_rules) > 1 then jsonb_array_length(v_rules) || ' shops remembered'
-   else 'Remembered ' || left(v_rules -> 0 ->> 'shop', 100) || ' → ' || (v_rules -> 0 ->> 'category') end, v_result);
+  v_summary := concat_ws(', ', case jsonb_array_length(v_done) when 0 then null
+    when 1 then left(v_done -> 0 ->> 'shop', 60) || ' → ' || left(v_done -> 0 ->> 'category', 60)
+    else jsonb_array_length(v_done) || ' transactions sorted' end,
+   case when v_rules = '[]' then null when v_done = '[]' and jsonb_array_length(v_rules) = 1
+     then left(v_rules -> 0 ->> 'shop', 60) || ' → ' || left(v_rules -> 0 ->> 'category', 60) || ', shop remembered'
+    when jsonb_array_length(v_rules) = 1 then 'shop remembered'
+    else jsonb_array_length(v_rules) || ' shops remembered' end);
+  perform public.record_connector_change(v_household, 'categories', v_summary, v_result);
  end if;
  return v_result;
 end $$;
@@ -180,6 +187,8 @@ begin
  if jsonb_typeof(p_lines) is distinct from 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
   raise exception 'Invalid receipt lines';
  end if;
+ if (select count(distinct (x ->> 'line_id')::uuid) from jsonb_array_elements(p_lines) x)
+  <> jsonb_array_length(p_lines) then raise exception 'Invalid receipt lines'; end if;
  perform pg_advisory_xact_lock(hashtextextended('receipts:' || v_household::text, 0));
  select * into r from public.receipts where id = p_receipt and household_id = v_household
   and status = 'ready' for update;
@@ -216,13 +225,14 @@ end $$;
 revoke all on function public.connector_correct_receipt(uuid, jsonb) from public, anon;
 grant execute on function public.connector_correct_receipt(uuid, jsonb) to authenticated;
 
--- A person puts back what an app changed. Anything changed again since stays as it is. Returns how
+-- A person puts back what an app changed. Anything changed again since stays as it is, and stays in
+-- the change, so that undoing a later change first is not the only order that works. Returns how
 -- many values went back and how many did not. A receipt goes back whole or not at all, so that its
 -- lines still add up.
 create function public.undo_connector_change(p_change uuid) returns table(restored integer, kept integer)
 language plpgsql security definer set search_path = '' as $$
 declare v_household uuid := public.get_my_household_id(); c public.connector_changes; x jsonb; v_old uuid;
- v_restored integer := 0; v_kept integer := 0; v_receipt uuid;
+ v_restored integer := 0; v_kept integer := 0; v_receipt uuid; v_left jsonb := '{"transactions": [], "rules": []}';
 begin
  if auth.uid() is null or public.oauth_client_id() is not null then raise exception 'Not allowed' using errcode = '42501'; end if;
  select * into c from public.connector_changes where id = p_change and household_id = v_household
@@ -236,7 +246,8 @@ begin
     category_source = case when v_old is not null then x ->> 'old_source' end
    where id = (x ->> 'transaction_id')::uuid and category_id = (x ->> 'new_category_id')::uuid
     and category_source = 'manual' and account_id in (select id from public.accounts where household_id = v_household);
-   if found then v_restored := v_restored + 1; else v_kept := v_kept + 1; end if;
+   if found then v_restored := v_restored + 1;
+   else v_kept := v_kept + 1; v_left := jsonb_set(v_left, '{transactions}', (v_left -> 'transactions') || x); end if;
   end loop;
   for x in select value from jsonb_array_elements(c.detail -> 'rules') loop
    select id into v_old from public.categories where id = (x ->> 'old_category_id')::uuid and household_id = v_household;
@@ -248,7 +259,8 @@ begin
      where household_id = v_household and merchant_name = x ->> 'shop'
      and category_id = (x ->> 'new_category_id')::uuid and is_manual;
    end if;
-   if found then v_restored := v_restored + 1; else v_kept := v_kept + 1; end if;
+   if found then v_restored := v_restored + 1;
+   else v_kept := v_kept + 1; v_left := jsonb_set(v_left, '{rules}', (v_left -> 'rules') || x); end if;
   end loop;
  elsif c.kind = 'note' then
   update public.transactions set notes = c.detail ->> 'old_note'
@@ -272,7 +284,11 @@ begin
     where id = v_receipt and review_reason is null and c.detail ->> 'old_review_reason' = 'total';
   end if;
  end if;
- if v_restored > 0 then update public.connector_changes set undone_at = now() where id = p_change; end if;
+ if v_kept = 0 then
+  update public.connector_changes set undone_at = now() where id = p_change;
+ elsif v_restored > 0 then
+  update public.connector_changes set detail = v_left where id = p_change;
+ end if;
  return query select v_restored, v_kept;
 end $$;
 revoke all on function public.undo_connector_change(uuid) from public, anon;

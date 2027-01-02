@@ -290,7 +290,7 @@ No push is sent by this migration alone. See `docs/push-setup.md` for activation
   `detail` jsonb (old and new values); nullable `undone_at`; `user_id`; `client_id`. RLS: household
   members read. Nobody but the functions writes.
 - `undo_connector_change(uuid)`: app sessions only. Puts back what nobody has changed since, and
-  returns `(restored, kept)`. A receipt goes back whole or not at all.
+  returns `(restored, kept)`. The change stays open while anything is kept. A receipt goes back whole or not at all.
 
 ## Focus goals
 

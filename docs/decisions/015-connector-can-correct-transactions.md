@@ -19,13 +19,15 @@ Tide's own `set_transaction_category` also changes the rule for the shop.
 - **Receipt prices must add up** to the total, or keep the sum. Shop, date and total stay fixed.
 - **One new permission.** "Transactions from Claude" covers categories and notes. Receipt lines use
   "Receipts from Claude", which Peter already has on.
-- **One history with Undo.** `connector_changes` has one row per call. Undo leaves anything that
-  changed again since. Only a person can undo.
+- **One history with Undo.** `connector_changes` has one row per call. Settings shows the last
+  five of each kind. Undo leaves anything that changed again since, and can finish the rest later.
+  Only a person can undo.
 
 ## Consequences
 
 - A prompt injection could at worst set wrong categories, rules or notes, or move money between the
   lines of a receipt. A wrong category can move spending out of the totals, and a wrong rule also
-  affects future transactions. No transaction amount or date changes, and Settings can undo each one.
+  affects future transactions. No transaction amount or date changes, and Settings can undo the last
+  five of each kind.
 - A note that Claude writes is later read by Claude as data, as all notes are.
 - In Claude, leave these tools on "ask first". They are marked as tools that overwrite data.

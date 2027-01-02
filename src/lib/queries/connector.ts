@@ -88,15 +88,15 @@ export async function getConnectorCapChanges(): Promise<ConnectorCapChange[]> {
   })
 }
 
-/** The last few changes of these kinds that an app made in this household. */
+/** The last few changes of one kind that an app made in this household. */
 export async function getConnectorChanges(
-  kinds: ConnectorChange['kind'][]
+  kind: ConnectorChange['kind']
 ): Promise<ConnectorChange[]> {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('connector_changes')
     .select('id, kind, summary, created_at, undone_at')
-    .in('kind', kinds)
+    .eq('kind', kind)
     .order('created_at', { ascending: false })
     .limit(5)
     .returns<ConnectorChange[]>()
