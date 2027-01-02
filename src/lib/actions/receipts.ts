@@ -2,14 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { isValidDate, parseMoney } from '@/lib/import/validation'
-import { photosFromForm } from '@/lib/receipts/photos'
-import {
-  photoPaths,
-  RECEIPT_BUCKET,
-  rereadReceipt,
-  scanReceipt,
-  type ScanResult,
-} from '@/lib/receipts/scan'
+import { photoPaths, RECEIPT_BUCKET, rereadReceipt, type ScanResult } from '@/lib/receipts/scan'
 import { createClient } from '@/lib/supabase/server'
 
 type ActionResult = { error: string | null }
@@ -27,16 +20,6 @@ async function session() {
 function refresh() {
   revalidatePath('/receipts', 'layout')
   revalidatePath('/transactions')
-}
-
-export async function scanReceiptPhotos(form: FormData): Promise<ScanResult> {
-  const s = await session()
-  if (!s) return { data: null, error: SIGNED_OUT }
-  const input = await photosFromForm(form)
-  if ('error' in input) return { data: null, error: input.error }
-  const result = await scanReceipt(s.supabase, s.userId, input.photos)
-  refresh()
-  return result
 }
 
 export async function readReceiptAgain(id: string): Promise<ScanResult> {
