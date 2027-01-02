@@ -1,4 +1,5 @@
 import { getBudgetVsActual, listCategories } from './budget'
+import { setBudgetCap } from './budget-cap'
 import { getCategoryDetail, getMerchantHistory } from './category'
 import { getDataCoverage } from './coverage-tool'
 import { getAccountActivity, getRecurringPayments, searchTransactions } from './activity'
@@ -6,7 +7,7 @@ import { getFinancialOverview, getSpendingByCategory } from './overview'
 import { fileReceipt, getReceipts, saveReceipt } from './receipts'
 import type { ToolDef } from './types'
 
-/** Names must match the allowlist in log_mcp_call (migration 20270101000001). */
+/** Names must match the allowlist in log_mcp_call (migration 20270102000000). */
 export const TOOLS = [
   getDataCoverage,
   getFinancialOverview,
@@ -21,4 +22,5 @@ export const TOOLS = [
   getReceipts,
   saveReceipt,
   fileReceipt,
+  setBudgetCap,
 ] as unknown as ToolDef[]

@@ -144,6 +144,9 @@ const data = {
   async linkReceipt(id, transactionId) {
     this.calls.push(['link', id, transactionId])
   },
+  async setBudgetCap(...args) {
+    this.calls.push(['cap', ...args])
+  },
 }
 const RECEIPT = '33333333-3333-4333-8333-333333333333'
 const logs = []
@@ -156,15 +159,15 @@ const call = async (name, args = {}) => {
   return { ...JSON.parse(res.content[0].text), isError: res.isError === true }
 }
 
-test('tool names match the audit-log allowlist, and only the receipt tools write', () => {
+test('tool names match the audit-log allowlist, and only the receipt and cap tools write', () => {
   const migration = readFileSync(
-    'supabase/migrations/20270101000001_receipts_connector.sql',
+    'supabase/migrations/20270102000000_connector_budget_caps.sql',
     'utf8'
   )
-  assert.equal(TOOLS.length, 13)
+  assert.equal(TOOLS.length, 14)
   assert.deepEqual(
     TOOLS.filter((t) => t.writes).map((t) => t.name),
-    ['save_receipt', 'file_receipt']
+    ['save_receipt', 'file_receipt', 'set_budget_cap']
   )
   for (const t of TOOLS) assert.ok(migration.includes(`'${t.name}'`), t.name)
 })
@@ -378,10 +381,13 @@ test('MCP protocol: initialize, list read-only tools, call a tool (stateless JSO
   })
   assert.match(init.result.instructions, /read-only/)
   const list = await rpc({ method: 'tools/list' })
-  assert.equal(list.result.tools.length, 13)
+  assert.equal(list.result.tools.length, 14)
   for (const t of list.result.tools) {
-    assert.equal(t.annotations.readOnlyHint, !['save_receipt', 'file_receipt'].includes(t.name))
-    assert.equal(t.annotations.destructiveHint, false)
+    assert.equal(
+      t.annotations.readOnlyHint,
+      !['save_receipt', 'file_receipt', 'set_budget_cap'].includes(t.name)
+    )
+    assert.equal(t.annotations.destructiveHint, t.name === 'set_budget_cap')
   }
   const detail = list.result.tools.find((t) => t.name === 'get_category_detail')
   assert.deepEqual(detail.inputSchema.required, ['category'])
@@ -423,7 +429,7 @@ test('route: 404 when disabled, 401 with resource metadata without a token, 405 
   }
 })
 
-test('static guard: connector code writes only through the receipt functions', () => {
+test('static guard: connector code writes only through the connector functions', () => {
   const files = []
   const walk = (dir) => {
     for (const f of readdirSync(dir)) {
@@ -440,6 +446,7 @@ test('static guard: connector code writes only through the receipt functions', (
     'log_mcp_call',
     'connector_add_receipt',
     'connector_link_receipt',
+    'connector_set_budget_cap',
   ])
   for (const file of files) {
     const src = readFileSync(file, 'utf8')
@@ -680,10 +687,46 @@ test('category detail: a lumpy goal reports big shops vs top-ups and leaves big 
 })
 
 test('a permission that still works never shows as off', () => {
-  const { receiptAccess } = require('../src/lib/mcp/receipt-access.ts')
-  assert.equal(receiptAccess([], ['a']), 'off')
-  assert.equal(receiptAccess(['a'], ['a']), 'on')
-  assert.equal(receiptAccess(['a'], ['a', 'b']), 'some', 'b was added to the setup later')
-  assert.equal(receiptAccess(['a'], ['b']), 'some', 'a was removed from the setup')
-  assert.equal(receiptAccess(['a', 'b'], ['a', 'b']), 'on')
+  const { connectorAccess } = require('../src/lib/mcp/access.ts')
+  assert.equal(connectorAccess([], ['a']), 'off')
+  assert.equal(connectorAccess(['a'], ['a']), 'on')
+  assert.equal(connectorAccess(['a'], ['a', 'b']), 'some', 'b was added to the setup later')
+  assert.equal(connectorAccess(['a'], ['b']), 'some', 'a was removed from the setup')
+  assert.equal(connectorAccess(['a', 'b'], ['a', 'b']), 'on')
+})
+
+test('a cap is set only from its current value, on an expense category', async () => {
+  const id = '44444444-4444-4444-8444-444444444444'
+  const other = {
+    ...data,
+    calls: [],
+    async snapshot() {
+      return {
+        categories: [{ ...groceries, id }, income],
+        budgets: [{ category_id: id, amount_cents: 5000 }],
+      }
+    },
+    async focusGoals() {
+      return [{ ...goalRow('g', '2026-12-01', null, 80000), category_id: id }]
+    },
+  }
+  const set = async (args) => {
+    const res = await runTool(tool('set_budget_cap'), args, other, TODAY, log)
+    return { ...JSON.parse(res.content[0].text), isError: res.isError === true }
+  }
+  const stale = await set({ category_id: id, cap_cents: 15000, expected_cap_cents: 6000 })
+  assert.equal(stale.isError, true)
+  assert.equal(stale.error.current_cap_cents, 5000)
+  for (const category_id of [income.id, 'missing'])
+    assert.equal(
+      (await set({ category_id, cap_cents: 15000, expected_cap_cents: null })).error.code,
+      'not_found'
+    )
+  assert.deepEqual(other.calls, [])
+
+  const done = await set({ category_id: id, cap_cents: 15000, expected_cap_cents: 5000 })
+  assert.deepEqual([done.old_cap, done.new_cap], ['$50.00', '$150.00'])
+  assert.match(done.focus_goal_note, /\$800\.00/)
+  assert.deepEqual(other.calls, [['cap', id, 15000, 5000]])
+  assert.deepEqual(logs.at(-1)[1], {}, 'no figures in the log')
 })

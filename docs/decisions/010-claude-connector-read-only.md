@@ -1,7 +1,7 @@
 # ADR 010: The Claude connector is read-only, enforced in the database
 
 Date: 2026-12-08
-Status: Accepted. ADR 013 adds a narrow exception for receipts.
+Status: Accepted. ADR 013 and 014 add narrow exceptions for receipts and budget caps.
 
 ## Context
 
