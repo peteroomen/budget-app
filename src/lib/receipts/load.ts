@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { ItemHit, ReceiptRow } from './browse'
 import type { ReceiptItemRead } from './parse'
 import type { ReceiptSummary } from './state'
 
@@ -22,20 +23,41 @@ export interface LoadedReceipt extends ReceiptSummary {
 }
 
 /** The newest receipts. `db` runs as the user, so household RLS applies. Throws if unavailable. */
-export async function loadReceipts(db: SupabaseClient, limit = 100): Promise<ReceiptSummary[]> {
+export async function loadReceipts(db: SupabaseClient, limit = 100): Promise<ReceiptRow[]> {
   const [{ data, error }, suggested] = await Promise.all([
     db
       .from('receipts')
-      .select(SUMMARY)
+      .select(`${SUMMARY}, items:receipt_items(count)`)
       .order('created_at', { ascending: false })
       .limit(limit)
-      .returns<ReceiptSummary[]>(),
+      .returns<ReceiptRow[]>(),
     db.rpc('receipts_with_suggestions'),
   ])
   if (error) throw new Error(error.message)
   if (suggested.error) console.error('[receipts] suggestions:', suggested.error.message)
   const choices = new Set((suggested.data ?? []) as string[])
   return (data ?? []).map((r) => ({ ...r, has_suggestions: choices.has(r.id) }))
+}
+
+/** Lines whose name or printed text contains the search. */
+export async function searchItems(db: SupabaseClient, query: string): Promise<ItemHit[]> {
+  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
+  const results = await Promise.all(
+    ['name', 'raw_text'].map((column) =>
+      db
+        .from('receipt_items')
+        .select('id, receipt_id, name, amount_cents')
+        .ilike(column, pattern)
+        .limit(500)
+        .returns<(ItemHit & { id: string })[]>()
+    )
+  )
+  const hits = new Map<string, ItemHit>()
+  for (const { data, error } of results) {
+    if (error) throw new Error(error.message)
+    for (const { id, ...hit } of data ?? []) hits.set(id, hit)
+  }
+  return [...hits.values()]
 }
 
 /** One receipt with its items and its transaction, or the ones it could belong to. */

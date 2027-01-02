@@ -341,6 +341,8 @@ is null`: one active goal per category. Index `(household_id, started_on)`.
   `reserve_receipt_read(uuid)`.
 - `confirm_receipt(uuid, text, date, integer)`: a person's corrected store, date and total. Works
   out an automatic match again if they changed.
+- `save_receipt_edit(uuid, text, date, integer, jsonb, uuid[])`: `confirm_receipt`, and in the same step
+  changes, adds and removes lines. Lines keep their ids, because Forkcast's stock refers to them.
 - `match_receipts(uuid)`: files clear matches and returns how many. A signed-in caller always
   works on their active household. The service role names one.
 - `receipt_suggestions(uuid)`: transactions a person could choose for one receipt.

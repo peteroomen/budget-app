@@ -248,6 +248,78 @@ test('correcting a receipt moves an automatic match, but keeps one made by hand'
   assert.equal((await get(id)).transaction_id, wrong)
 })
 
+test('a person can change, add and remove lines, and the others keep their ids', async (t) => {
+  const { db, row, as, two, receipt, get } = await setup(t)
+  const line = (name, amount_cents, kind = 'food') => ({
+    raw_text: name,
+    name,
+    quantity: 1,
+    amount_cents,
+    kind,
+  })
+  const id = await receipt({
+    review_reason: 'total',
+    items: [line('milk', 400), { ...line('wipes', 500), unsure: true }, line('bag', 100, 'other')],
+  })
+  const lines = async () =>
+    (
+      await db.query(
+        'select id, name, amount_cents, kind, unsure from receipt_items where receipt_id=$1 order by position',
+        [id]
+      )
+    ).rows
+  const save = (items, removed = [], receiptId = id) =>
+    db.query("select save_receipt_edit($1,'Test Market North','2027-01-01',1234,$2,$3)", [
+      receiptId,
+      JSON.stringify(items),
+      removed,
+    ])
+  const [milk, wipes, bag] = await lines()
+
+  await save(
+    [
+      { id: wipes.id, name: ' Baby wipes ', amount_cents: 699 },
+      { id: null, name: 'Bread', amount_cents: 235 },
+      { id: null, name: 'Saving', amount_cents: -100 },
+    ],
+    [bag.id]
+  )
+  const after = await lines()
+  assert.deepEqual(after[0], milk)
+  assert.deepEqual(after[1], { ...wipes, name: 'Baby wipes', amount_cents: 699, unsure: false })
+  assert.deepEqual(
+    after.slice(2).map((l) => [l.name, l.amount_cents, l.kind]),
+    [
+      ['Bread', 235, 'food'],
+      ['Saving', -100, 'discount'],
+    ]
+  )
+  assert.equal((await get(id)).review_reason, null)
+
+  await assert.rejects(save([{ id: bag.id, name: 'Bag', amount_cents: 1 }]), /has changed/)
+  await assert.rejects(save([{ id: null, name: '', amount_cents: 1 }]))
+  await assert.rejects(save([{ id: null, name: 'x', amount_cents: null }]), /Invalid receipt items/)
+  const other = await receipt({ total_cents: 999 })
+  await assert.rejects(
+    save([{ id: milk.id, name: 'Stolen', amount_cents: 1 }], [], other),
+    /has changed/
+  )
+  await save([], [milk.id], other)
+  assert.deepEqual(
+    await lines(),
+    after,
+    'a failed edit, or one on another receipt, changes nothing'
+  )
+
+  await as('11111111-1111-4111-8111-111111111111', 'claude')
+  await assert.rejects(save([{ id: milk.id, name: 'App', amount_cents: 1 }]), /read-only/)
+  await as('22222222-2222-4222-8222-222222222222')
+  assert.ok(two.id)
+  await assert.rejects(save([{ id: milk.id, name: 'Other house', amount_cents: 1 }]), /not found/)
+  await db.exec('reset role')
+  assert.equal((await row('select name from receipt_items where id=$1', [milk.id])).name, 'milk')
+})
+
 test('the daily limit counts every reading, even of deleted receipts', async (t) => {
   const { db, as, row, one } = await setup(t)
   const add = () =>
