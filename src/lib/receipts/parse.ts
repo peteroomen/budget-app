@@ -70,6 +70,21 @@ function parseItem(value: unknown): ReceiptItemRead | null {
 }
 
 /**
+ * Some shops print prices without GST and add it at the end. If that explains the total, returns the
+ * items with GST in each price. The cents lost to rounding go to the lines that lost the most.
+ */
+function withGst(items: ReceiptItemRead[], total: number): ReceiptItemRead[] | null {
+  const sum = items.reduce((t, item) => t + item.amount_cents, 0)
+  if (sum <= 0 || Math.abs(Math.round(sum * 1.15) - total) > 1) return null
+  const exact = items.map((item) => (item.amount_cents * total) / sum)
+  const cents = exact.map(Math.floor)
+  const spare = total - cents.reduce((t, c) => t + c, 0)
+  const byLoss = exact.map((e, i) => ({ i, loss: e - cents[i]! })).sort((a, b) => b.loss - a.loss)
+  for (const { i } of byLoss.slice(0, spare)) cents[i]! += 1
+  return items.map((item, i) => ({ ...item, amount_cents: cents[i]! }))
+}
+
+/**
  * Checks Claude's reading. Returns null if it is unusable. The items must add up to the printed
  * purchase total, which catches a missed, repeated or misread line.
  */
@@ -93,13 +108,15 @@ export function parseReceiptRead(value: unknown, today: string): ReceiptRead | n
     typeof v.card_last4 === 'string' && /^\d{4}$/.test(v.card_last4) ? v.card_last4 : null
 
   const sum = read.reduce((total, item) => total + item.amount_cents, 0)
-  const addsUp = read.length === items.length && purchaseTotal !== null && sum === purchaseTotal
+  const complete = read.length === items.length && purchaseTotal !== null
+  const grossed = complete && sum !== purchaseTotal ? withGst(read, purchaseTotal) : null
+  const addsUp = complete && (sum === purchaseTotal || grossed !== null)
   return {
     store,
     purchased_on: purchased,
     total_cents: charged,
     card_last4: last4,
     review_reason: !store || !purchased || charged === null ? 'missing' : addsUp ? null : 'total',
-    items: read,
+    items: grossed ?? read,
   }
 }

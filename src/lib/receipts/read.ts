@@ -12,7 +12,7 @@ For each line give:
 - "name": what it is in plain lower-case NZ English, without the brand or size, for example "bolognese pasta sauce", "brown onions", "toilet paper". Expand abbreviations. Say when something is tinned, frozen or dried, even if only the size or type shows it: 400 g of diced tomatoes is "tinned diced tomatoes". Leave out added flavours.
 - "quantity": how many were bought. "2 @ $4.49" is 2. An item sold by weight is 1.
 - "size_amount" and "size_unit": the size of ONE. Convert kg to g and litres to ml. "0.813 Kg @" is 813 g. A pack of 6 rolls is 6 count. Use null when no size is printed.
-- "amount": the line total in dollars as printed on the right. A special or discount line is negative.
+- "amount": the line total in dollars as printed on the right, even if GST is added at the end. Do not add GST yourself. A special or discount line is negative.
 - "kind": "food" for anything eaten or drunk, "household" for cleaning, paper and toiletries, "discount" for specials, savings and refunds of a line, otherwise "other"
 - "unsure": true if any part of the line was hard to read
 
